@@ -1364,7 +1364,7 @@
       "cumulative_count": 1138433,
       "cumulative_uniques_sum": 52839,
       "day": "2026-11-16",
-      "source_snapshot_at": "2026-11-29T15:29:50.050827+00:00",
+      "source_snapshot_at": "2026-11-30T19:06:05.909928+00:00",
       "timestamp": "2026-11-16T00:00:00Z",
       "uniques": 276
     },
@@ -1373,7 +1373,7 @@
       "cumulative_count": 1162621,
       "cumulative_uniques_sum": 53130,
       "day": "2026-11-17",
-      "source_snapshot_at": "2026-11-29T15:29:50.050827+00:00",
+      "source_snapshot_at": "2026-11-30T19:06:05.909928+00:00",
       "timestamp": "2026-11-17T00:00:00Z",
       "uniques": 291
     },
@@ -1382,7 +1382,7 @@
       "cumulative_count": 1199522,
       "cumulative_uniques_sum": 53526,
       "day": "2026-11-18",
-      "source_snapshot_at": "2026-11-29T15:29:50.050827+00:00",
+      "source_snapshot_at": "2026-11-30T19:06:05.909928+00:00",
       "timestamp": "2026-11-18T00:00:00Z",
       "uniques": 396
     },
@@ -1391,7 +1391,7 @@
       "cumulative_count": 1227921,
       "cumulative_uniques_sum": 53964,
       "day": "2026-11-19",
-      "source_snapshot_at": "2026-11-29T15:29:50.050827+00:00",
+      "source_snapshot_at": "2026-11-30T19:06:05.909928+00:00",
       "timestamp": "2026-11-19T00:00:00Z",
       "uniques": 438
     },
@@ -1400,7 +1400,7 @@
       "cumulative_count": 1245058,
       "cumulative_uniques_sum": 54254,
       "day": "2026-11-20",
-      "source_snapshot_at": "2026-11-29T15:29:50.050827+00:00",
+      "source_snapshot_at": "2026-11-30T19:06:05.909928+00:00",
       "timestamp": "2026-11-20T00:00:00Z",
       "uniques": 290
     },
@@ -1409,7 +1409,7 @@
       "cumulative_count": 1270354,
       "cumulative_uniques_sum": 54629,
       "day": "2026-11-21",
-      "source_snapshot_at": "2026-11-29T15:29:50.050827+00:00",
+      "source_snapshot_at": "2026-11-30T19:06:05.909928+00:00",
       "timestamp": "2026-11-21T00:00:00Z",
       "uniques": 375
     },
@@ -1418,7 +1418,7 @@
       "cumulative_count": 1284214,
       "cumulative_uniques_sum": 54888,
       "day": "2026-11-22",
-      "source_snapshot_at": "2026-11-29T15:29:50.050827+00:00",
+      "source_snapshot_at": "2026-11-30T19:06:05.909928+00:00",
       "timestamp": "2026-11-22T00:00:00Z",
       "uniques": 259
     },
@@ -1427,7 +1427,7 @@
       "cumulative_count": 1306759,
       "cumulative_uniques_sum": 55390,
       "day": "2026-11-23",
-      "source_snapshot_at": "2026-11-29T15:29:50.050827+00:00",
+      "source_snapshot_at": "2026-11-30T19:06:05.909928+00:00",
       "timestamp": "2026-11-23T00:00:00Z",
       "uniques": 502
     },
@@ -1436,7 +1436,7 @@
       "cumulative_count": 1323312,
       "cumulative_uniques_sum": 55787,
       "day": "2026-11-24",
-      "source_snapshot_at": "2026-11-29T15:29:50.050827+00:00",
+      "source_snapshot_at": "2026-11-30T19:06:05.909928+00:00",
       "timestamp": "2026-11-24T00:00:00Z",
       "uniques": 397
     },
@@ -1445,7 +1445,7 @@
       "cumulative_count": 1332107,
       "cumulative_uniques_sum": 56079,
       "day": "2026-11-25",
-      "source_snapshot_at": "2026-11-29T15:29:50.050827+00:00",
+      "source_snapshot_at": "2026-11-30T19:06:05.909928+00:00",
       "timestamp": "2026-11-25T00:00:00Z",
       "uniques": 292
     },
@@ -1454,7 +1454,7 @@
       "cumulative_count": 1347730,
       "cumulative_uniques_sum": 56385,
       "day": "2026-11-26",
-      "source_snapshot_at": "2026-11-29T15:29:50.050827+00:00",
+      "source_snapshot_at": "2026-11-30T19:06:05.909928+00:00",
       "timestamp": "2026-11-26T00:00:00Z",
       "uniques": 306
     },
@@ -1463,7 +1463,7 @@
       "cumulative_count": 1353810,
       "cumulative_uniques_sum": 56668,
       "day": "2026-11-27",
-      "source_snapshot_at": "2026-11-29T15:29:50.050827+00:00",
+      "source_snapshot_at": "2026-11-30T19:06:05.909928+00:00",
       "timestamp": "2026-11-27T00:00:00Z",
       "uniques": 283
     },
@@ -1472,9 +1472,18 @@
       "cumulative_count": 1362713,
       "cumulative_uniques_sum": 57210,
       "day": "2026-11-28",
-      "source_snapshot_at": "2026-11-29T15:29:50.050827+00:00",
+      "source_snapshot_at": "2026-11-30T19:06:05.909928+00:00",
       "timestamp": "2026-11-28T00:00:00Z",
       "uniques": 542
+    },
+    {
+      "count": 19802,
+      "cumulative_count": 1382515,
+      "cumulative_uniques_sum": 57494,
+      "day": "2026-11-29",
+      "source_snapshot_at": "2026-11-30T19:06:05.909928+00:00",
+      "timestamp": "2026-11-29T00:00:00Z",
+      "uniques": 284
     }
   ],
   "clone_history_method": "deduplicated GitHub traffic clone day rows from stored snapshots; cumulative values are observed clone events, not all-time GitHub totals",
@@ -1491,7 +1500,7 @@
     "open_pull_requests"
   ],
   "day_boundary": "UTC",
-  "generated_at": "2026-11-29T15:29:50.050827+00:00",
+  "generated_at": "2026-11-30T19:06:05.909928+00:00",
   "method": "most complete snapshot per UTC day (latest on ties), diffed against prior UTC day close",
   "public_usage_history": [
     {
@@ -9894,6 +9903,53 @@
         "watchers": 0
       },
       "snapshot_at": "2026-11-29T15:29:50.050827+00:00"
+    },
+    {
+      "aggregate_distribution_delta": 4499,
+      "counters": {
+        "active_commit_contributors_28d": 48,
+        "contributor_absence_factor_28d": 4,
+        "crates_downloads": 8153,
+        "forks": 5060,
+        "ghcr_downloads": 611397,
+        "homebrew_installs_365d": 8433,
+        "issues_opened_7d": 28,
+        "open_issues": 750,
+        "open_pull_requests": 508,
+        "pr_closure_throughput_pct_28d": 79,
+        "pr_median_first_response_hours_28d": 23,
+        "prs_merged_7d": 126,
+        "release_bootstrap_downloads": 8426,
+        "release_downloads": 229467,
+        "release_payload_downloads": 221041,
+        "repo_clones_14d": 259128,
+        "repo_views_14d": 20522,
+        "stars": 33652,
+        "watchers": 83
+      },
+      "day": "2026-11-30",
+      "deltas": {
+        "active_commit_contributors_28d": 8,
+        "contributor_absence_factor_28d": 0,
+        "crates_downloads": 40,
+        "forks": 4,
+        "ghcr_downloads": 3891,
+        "homebrew_installs_365d": 0,
+        "issues_opened_7d": -6,
+        "open_issues": -10,
+        "open_pull_requests": -35,
+        "pr_closure_throughput_pct_28d": 11,
+        "pr_median_first_response_hours_28d": -1,
+        "prs_merged_7d": -21,
+        "release_bootstrap_downloads": 3,
+        "release_downloads": 571,
+        "release_payload_downloads": 568,
+        "repo_clones_14d": 8816,
+        "repo_views_14d": 127,
+        "stars": 5,
+        "watchers": 0
+      },
+      "snapshot_at": "2026-11-30T19:06:05.909928+00:00"
     }
   ],
   "source": "data/snapshots"
