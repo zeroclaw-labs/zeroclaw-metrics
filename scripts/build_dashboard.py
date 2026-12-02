@@ -44,6 +44,12 @@ PUBLIC_USAGE_SCHEMA_VERSION = 1
 OPENROUTER_APP_SLUG = "zeroclaw"
 OPENROUTER_APP_URL = f"https://openrouter.ai/apps/{OPENROUTER_APP_SLUG}"
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models?limit=1000"
+# The app page embeds its chart data in escaped React Server Component JSON. Newest shape first:
+# since about 2026-10-08 the chart is {"daily": [...], "weekly": [...]}; before that it was a bare list.
+OPENROUTER_DAILY_PATTERNS = (
+    r'\\"data\\":\{\\"daily\\":(\[\{\\"x\\":.*?\}\]),\\"weekly\\":',
+    r'\\"data\\":(\[\{\\"x\\":.*?\}\]),\\"appName\\":\\"ZeroClaw\\",\\"forecast\\"',
+)
 PUBLIC_USAGE_SOURCE_NAMES = {
     "openrouter": "OpenRouter",
 }
@@ -136,11 +142,13 @@ def parse_openrouter_app_page(page: str) -> dict[str, Any]:
     if not metadata:
         raise ValueError("OpenRouter app page did not contain usage metadata")
 
-    daily = embedded_json(
-        page,
-        r'\\"data\\":(\[\{\\"x\\":.*?\}\]),\\"appName\\":\\"ZeroClaw\\",\\"forecast\\"',
-        "daily usage chart",
-    )
+    daily = None
+    for pattern in OPENROUTER_DAILY_PATTERNS:
+        if re.search(pattern, page, re.S):
+            daily = embedded_json(page, pattern, "daily usage chart")
+            break
+    if daily is None:
+        raise ValueError("OpenRouter app page did not contain daily usage chart")
     model_totals = embedded_json(
         page,
         r'\\"appModelAnalytics\\":(\[\{.*?\}\]),\\"appName\\":\\"ZeroClaw\\"',
@@ -346,21 +354,34 @@ def parse_iso(value: str) -> dt.datetime:
     return dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+# Bump when the definition of an installable asset changes. Cumulative release counters are
+# not compared across versions, so a definition change never shows up as downloads.
+RELEASE_ASSET_FILTER_VERSION = 2
+INSTALLABLE_SUFFIXES = (".tar.gz", ".zip", ".exe", ".msi", ".deb", ".rpm", ".AppImage", ".dmg")
+NON_INSTALL_MARKERS = ("sigstore", "verification", "sbom", ".spdx.", ".cdx.", "checksum", "sha256", "signature", ".sig")
+
+
 def is_installable_asset(name: str) -> bool:
-    if name in {"install.sh", "ZeroClaw.dmg"}:
+    if name == "install.sh":
         return True
     return (
-        name.startswith("zeroclaw-")
-        and (name.endswith(".tar.gz") or name.endswith(".zip"))
-        and ".sigstore." not in name
+        name.lower().startswith("zeroclaw")
+        and name.endswith(INSTALLABLE_SUFFIXES)
+        and not any(marker in name.lower() for marker in NON_INSTALL_MARKERS)
     )
 
 
 def asset_category(name: str) -> str:
     if name == "install.sh":
         return "Install script"
-    if name == "ZeroClaw.dmg":
+    if name.endswith(".dmg"):
         return "DMG"
+    if name.endswith((".exe", ".msi")):
+        return "Windows installer"
+    if name.endswith((".deb", ".rpm")):
+        return "Linux package"
+    if name.endswith(".AppImage"):
+        return "AppImage"
     if name.endswith(".zip"):
         return "Windows zip"
     if "apple-darwin" in name:
@@ -429,6 +450,7 @@ def collect_releases() -> dict[str, Any]:
     recent_stable = sorted(stable, key=lambda row: row["published_at"], reverse=True)
 
     return {
+        "asset_filter_version": RELEASE_ASSET_FILTER_VERSION,
         "release_count": len(releases),
         "published_releases": [
             {
@@ -586,7 +608,8 @@ def collect_activity_items(kind: str, since: dt.datetime) -> list[dict[str, Any]
     if kind not in {"issues", "pullRequests"}:
         raise ValueError(f"Unsupported activity kind: {kind}")
     review_fields = """
-          reviews(first: 20) {
+          reviews(first: 100) {
+            totalCount
             nodes { submittedAt author { login __typename } }
           }
     """ if kind == "pullRequests" else ""
@@ -596,9 +619,10 @@ def collect_activity_items(kind: str, since: dt.datetime) -> list[dict[str, Any]
           {kind}(first: 100, after: $cursor, orderBy: {{field: CREATED_AT, direction: DESC}}) {{
             pageInfo {{ hasNextPage endCursor }}
             nodes {{
-              number createdAt closedAt
+              number createdAt closedAt authorAssociation
               author {{ login __typename }}
               comments(first: 20) {{
+                totalCount
                 nodes {{ createdAt author {{ login __typename }} }}
               }}
               {review_fields}
@@ -626,6 +650,46 @@ def collect_activity_items(kind: str, since: dt.datetime) -> list[dict[str, Any]
     return rows
 
 
+def collect_open_items(kind: str) -> list[dict[str, Any]]:
+    """Every open issue or pull request, with the first comments and reviews to judge responses."""
+    if kind not in {"issues", "pullRequests"}:
+        raise ValueError(f"Unsupported open-item kind: {kind}")
+    pr_fields = """
+          isDraft
+          reviews(first: 100) {
+            totalCount
+            nodes { submittedAt author { login __typename } }
+          }
+    """ if kind == "pullRequests" else ""
+    query = f"""
+      query($owner: String!, $repo: String!, $cursor: String) {{
+        repository(owner: $owner, name: $repo) {{
+          {kind}(first: 100, after: $cursor, states: OPEN, orderBy: {{field: CREATED_AT, direction: DESC}}) {{
+            pageInfo {{ hasNextPage endCursor }}
+            nodes {{
+              number createdAt authorAssociation
+              author {{ login __typename }}
+              comments(first: 20) {{
+                totalCount
+                nodes {{ createdAt author {{ login __typename }} }}
+              }}
+              {pr_fields}
+            }}
+          }}
+        }}
+      }}
+    """
+    cursor = ""
+    rows: list[dict[str, Any]] = []
+    for _ in range(100):
+        connection = gh_graphql(query, owner=OWNER, repo=REPO, cursor=cursor)["data"]["repository"][kind]
+        rows.extend(connection.get("nodes") or [])
+        if not connection["pageInfo"]["hasNextPage"]:
+            return rows
+        cursor = connection["pageInfo"]["endCursor"]
+    raise RuntimeError(f"Exceeded GraphQL pagination guard while collecting open {kind}")
+
+
 def actor_login(actor: dict[str, Any] | None) -> str | None:
     if not actor:
         return None
@@ -647,6 +711,95 @@ def first_human_response_at(item: dict[str, Any]) -> dt.datetime | None:
         if responder and responder != author and row.get("submittedAt"):
             candidates.append(parse_iso(row["submittedAt"]))
     return min(candidates) if candidates else None
+
+
+def human_reviewers(item: dict[str, Any]) -> set[str]:
+    author = actor_login(item.get("author"))
+    return {
+        login
+        for row in (item.get("reviews") or {}).get("nodes") or []
+        if row.get("submittedAt") and (login := actor_login(row.get("author"))) and login != author
+    }
+
+
+def fully_read(item: dict[str, Any], *connections: str) -> bool:
+    """True when every comment or review on the item was fetched, so a missing reply is really missing."""
+    for name in connections:
+        connection = item.get(name) or {}
+        total = connection.get("totalCount")
+        if isinstance(total, int) and total > len(connection.get("nodes") or []):
+            return False
+    return True
+
+
+PR_WAIT_BUCKETS = ((0, 2, "under 2 days"), (2, 7, "2 to 7 days"), (7, 30, "7 to 30 days"), (30, None, "over 30 days"))
+ISSUE_WAIT_BUCKETS = ((7, 30, "7 to 30 days"), (30, 90, "30 to 90 days"), (90, None, "over 90 days"))
+# Issues maintainers open for themselves are to-do items, not requests waiting on an answer.
+MAINTAINER_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
+
+
+def age_bucket(age_days: float, buckets: tuple[tuple[int, int | None, str], ...]) -> str | None:
+    for low, high, label in buckets:
+        if age_days >= low and (high is None or age_days < high):
+            return label
+    return None
+
+
+def is_outside_item(item: dict[str, Any]) -> bool:
+    return bool(actor_login(item.get("author"))) and item.get("authorAssociation") not in MAINTAINER_ASSOCIATIONS
+
+
+def summarize_open_backlog(issues: list[dict[str, Any]], pull_requests: list[dict[str, Any]]) -> dict[str, Any]:
+    """Outside issues nobody has answered for a week, and ready PRs with no review yet."""
+    outside = [item for item in issues if is_outside_item(item)]
+    unanswered: dict[str, int] = {label: 0 for _, _, label in ISSUE_WAIT_BUCKETS}
+    for item in outside:
+        age_days = (NOW - parse_iso(item["createdAt"])).total_seconds() / 86400
+        bucket = age_bucket(age_days, ISSUE_WAIT_BUCKETS)
+        if bucket and first_human_response_at(item) is None and fully_read(item, "comments"):
+            unanswered[bucket] += 1
+    ready = [item for item in pull_requests if not item.get("isDraft")]
+    waiting: dict[str, int] = {label: 0 for _, _, label in PR_WAIT_BUCKETS}
+    for item in ready:
+        if human_reviewers(item) or not fully_read(item, "reviews"):
+            continue
+        bucket = age_bucket((NOW - parse_iso(item["createdAt"])).total_seconds() / 86400, PR_WAIT_BUCKETS)
+        if bucket:
+            waiting[bucket] += 1
+    return {
+        "policy": (
+            "issues opened by people outside the project (not owner, member or collaborator, not a bot) with no "
+            "comment from a non-bot account other than the author; ready PRs with no review from one"
+        ),
+        "open_issues": len(issues),
+        "open_outside_issues": len(outside),
+        "issues_unanswered_after_7d": sum(unanswered.values()),
+        "issues_unanswered_by_age": unanswered,
+        "ready_prs": len(ready),
+        "draft_prs": len(pull_requests) - len(ready),
+        "prs_awaiting_first_review": sum(waiting.values()),
+        "prs_awaiting_first_review_by_age": waiting,
+    }
+
+
+def summarize_review_concentration(pull_requests: list[dict[str, Any]]) -> dict[str, Any]:
+    """Of the PRs opened in the window that got a review, the share the two busiest reviewers reviewed."""
+    reviewed = [reviewers for item in pull_requests if (reviewers := human_reviewers(item))]
+    per_reviewer: defaultdict[str, int] = defaultdict(int)
+    for reviewers in reviewed:
+        for login in reviewers:
+            per_reviewer[login] += 1
+    top_two = [login for login, _ in sorted(per_reviewer.items(), key=lambda item: (-item[1], item[0]))[:2]]
+    covered = sum(1 for reviewers in reviewed if reviewers & set(top_two))
+    return {
+        "reviewed_prs": len(reviewed),
+        "reviewers": len(per_reviewer),
+        "top_two_share_pct": round(covered / len(reviewed) * 100, 1) if reviewed else None,
+        "top_reviewers": [
+            {"login": login, "prs_reviewed": count}
+            for login, count in sorted(per_reviewer.items(), key=lambda item: (-item[1], item[0]))[:5]
+        ],
+    }
 
 
 def percentile(values: list[float], fraction: float) -> float | None:
@@ -748,6 +901,8 @@ def collect_chaoss_health(releases: dict[str, Any]) -> dict[str, Any]:
             commit_counts[login] += 1
 
     pr_summary = summarize_responsiveness(pull_requests)
+    open_issues = collect_open_items("issues")
+    open_pull_requests = collect_open_items("pullRequests")
     closed_prs = search_count(f"repo:{FULL_REPO} is:pr closed:>={since}")
     pr_summary["closed_during_window"] = closed_prs
     pr_summary["closure_throughput_ratio"] = round(closed_prs / len(pull_requests), 3) if pull_requests else None
@@ -757,6 +912,7 @@ def collect_chaoss_health(releases: dict[str, Any]) -> dict[str, Any]:
         "since": since,
         "response_policy": "first comment or review from a non-bot account other than the author; first 20 comments and reviews inspected",
         "issues": summarize_responsiveness(issues),
+        "outside_issues": summarize_responsiveness([item for item in issues if is_outside_item(item)]),
         "pull_requests": pr_summary,
         "contributors": {
             "active_commit_contributors": len(commit_counts),
@@ -769,6 +925,8 @@ def collect_chaoss_health(releases: dict[str, Any]) -> dict[str, Any]:
             ],
         },
         "releases": stable_release_cadence(releases, since_at),
+        "backlog": summarize_open_backlog(open_issues, open_pull_requests),
+        "review_concentration": summarize_review_concentration(pull_requests),
     }
 
 
@@ -1094,6 +1252,7 @@ def snapshot_point(snapshot: dict[str, Any]) -> dict[str, Any]:
         "prs_merged_7d": as_int(github.get("pulse_7d", {}).get("prs_merged")),
         "issues_opened_7d": as_int(github.get("pulse_7d", {}).get("issues_opened")),
         "ghcr_downloads": as_int(ghcr.get("total_downloads")),
+        "release_asset_filter": (as_int(releases.get("asset_filter_version")) or 1) if releases else None,
         "release_downloads": as_int(releases.get("installable_downloads_total")),
         "release_payload_downloads": release_payload_total(releases),
         "release_bootstrap_downloads": release_bootstrap_total(releases),
@@ -1107,6 +1266,8 @@ def snapshot_point(snapshot: dict[str, Any]) -> dict[str, Any]:
         "pr_median_first_response_hours_28d": round(chaoss["pull_requests"]["median_first_response_hours"])
         if isinstance(chaoss.get("pull_requests", {}).get("median_first_response_hours"), int | float)
         else None,
+        "issues_unanswered_7d": as_int(chaoss.get("backlog", {}).get("issues_unanswered_after_7d")),
+        "prs_awaiting_first_review": as_int(chaoss.get("backlog", {}).get("prs_awaiting_first_review")),
         "pr_closure_throughput_pct_28d": round(chaoss["pull_requests"]["closure_throughput_ratio"] * 100)
         if isinstance(chaoss.get("pull_requests", {}).get("closure_throughput_ratio"), int | float)
         else None,
@@ -1146,10 +1307,12 @@ def load_release_history() -> dict[str, list[dict[str, Any]]]:
         generated_at = snapshot.get("generated_at")
         if not generated_at:
             continue
+        asset_filter = as_int(data_for(snapshot, "releases").get("asset_filter_version")) or 1
         for row in release_rows_from_snapshot(snapshot):
             history[row["tag"]].append(
                 {
                     "generated_at": generated_at,
+                    "asset_filter": asset_filter,
                     "downloads": release_payload_downloads(row),
                     "published_at": row["published_at"],
                     "prerelease": bool(row.get("prerelease")),
@@ -1169,16 +1332,24 @@ def history_delta(history: list[dict[str, Any]], key: str) -> tuple[int | None, 
 
 
 def observed_distribution_delta(history: list[dict[str, Any]], *, latest_interval: bool = False) -> int | None:
-    keys = ["ghcr_downloads", "release_payload_downloads", "crates_downloads"]
+    keys = DISTRIBUTION_KEYS
     if len(history) < 2:
         return None
     previous = history[-2] if latest_interval else history[0]
     latest = history[-1]
+    if previous.get("release_asset_filter") != latest.get("release_asset_filter"):
+        return None
     pieces = [delta(as_int(latest.get(key)), as_int(previous.get(key))) for key in keys]
     if any(piece is None for piece in pieces):
         return None
     return sum(piece or 0 for piece in pieces)
 
+
+# Distribution events: container pulls, release payloads, and the zeroclaw crate. aardvark-sys is
+# ZeroClaw's own hardware-bindings crate, mostly fetched as a dependency, so counting it would
+# count one build twice; it is reported on its own line.
+DISTRIBUTION_KEYS = ["ghcr_downloads", "release_payload_downloads", "zeroclaw_crate_downloads"]
+RELEASE_FILTERED_KEYS = {"release_downloads", "release_payload_downloads"}
 
 DAILY_CUMULATIVE_KEYS = [
     "ghcr_downloads",
@@ -1186,6 +1357,8 @@ DAILY_CUMULATIVE_KEYS = [
     "release_payload_downloads",
     "release_bootstrap_downloads",
     "crates_downloads",
+    "zeroclaw_crate_downloads",
+    "aardvark_sys_crate_downloads",
     "stars",
     "forks",
     "watchers",
@@ -1203,6 +1376,8 @@ DAILY_ROLLING_KEYS = [
     "contributor_absence_factor_28d",
     "pr_median_first_response_hours_28d",
     "pr_closure_throughput_pct_28d",
+    "issues_unanswered_7d",
+    "prs_awaiting_first_review",
 ]
 
 
@@ -1240,7 +1415,10 @@ def daily_metrics(history: list[dict[str, Any]]) -> dict[str, Any]:
             key: delta(as_int(point.get(key)), as_int(previous.get(key)))
             for key in [*DAILY_CUMULATIVE_KEYS, *DAILY_ROLLING_KEYS]
         }
-        distribution_delta_parts = [deltas.get(key) for key in ["ghcr_downloads", "release_payload_downloads", "crates_downloads"]]
+        if previous and point.get("release_asset_filter") != previous.get("release_asset_filter"):
+            for key in RELEASE_FILTERED_KEYS:
+                deltas[key] = None
+        distribution_delta_parts = [deltas.get(key) for key in DISTRIBUTION_KEYS]
         distribution_delta = None
         if all(part is not None for part in distribution_delta_parts):
             distribution_delta = sum(part or 0 for part in distribution_delta_parts)
@@ -1288,6 +1466,16 @@ def load_snapshot_documents() -> list[tuple[Path, dict[str, Any]]]:
         except json.JSONDecodeError:
             continue
     return documents
+
+
+def last_good_public_source() -> tuple[dict[str, Any], str | None]:
+    """The newest stored public usage source, for when today's collection failed."""
+    for _, snapshot in reversed(load_snapshot_documents()):
+        usage = snapshot.get("public_inference_usage") or {}
+        sources = (usage.get("data") or {}).get("sources") or [] if usage.get("ok") else []
+        if sources:
+            return sources[0], str(snapshot.get("generated_at", ""))[:10] or None
+    return {}, None
 
 
 def observed_clone_history() -> list[dict[str, Any]]:
@@ -2091,12 +2279,15 @@ def weekly_observed_release_rate(
     ]
     if len(window) < 2:
         return {"rate": None, "downloads": None, "days": None, "points": len(window)}
-    first = window[0]
-    last = window[-1]
-    elapsed_days = (parse_iso(last["generated_at"]) - parse_iso(first["generated_at"])).total_seconds() / 86400
+    downloads = 0
+    elapsed_days = 0.0
+    for previous, point in zip(window, window[1:]):
+        if previous.get("asset_filter", 1) != point.get("asset_filter", 1):
+            continue
+        downloads += (as_int(point["downloads"]) or 0) - (as_int(previous["downloads"]) or 0)
+        elapsed_days += (parse_iso(point["generated_at"]) - parse_iso(previous["generated_at"])).total_seconds() / 86400
     if elapsed_days <= 0:
         return {"rate": None, "downloads": None, "days": None, "points": len(window)}
-    downloads = (as_int(last["downloads"]) or 0) - (as_int(first["downloads"]) or 0)
     return {
         "rate": downloads / elapsed_days * 7,
         "downloads": downloads,
@@ -2174,6 +2365,11 @@ def metric_list(rows: list[tuple[str, Any, str]]) -> str:
         for label, value, note in rows
     )
     return f'<ul class="metric-list">{items}</ul>'
+
+
+def age_breakdown(buckets: dict[str, int] | None) -> str:
+    parts = [f"{label}: {count}" for label, count in (buckets or {}).items() if count]
+    return f" ({'; '.join(parts)})" if parts else ""
 
 
 def table(headers: list[str], rows: list[list[Any]]) -> str:
@@ -2286,7 +2482,14 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
     public_usage_data = public_usage["data"] if public_usage.get("ok") else {}
     public_sources = public_usage_data.get("sources", [])
     primary_public_source = public_sources[0] if public_sources else {}
+    public_source_stale_since = None
+    if not primary_public_source:
+        primary_public_source, public_source_stale_since = last_good_public_source()
     primary_public_source_name = public_usage_source_name(primary_public_source)
+    public_window = (
+        f"{primary_public_source.get('window_start', 'n/a')} to {primary_public_source.get('window_end', 'n/a')}"
+        + (f" · last collected {public_source_stale_since}; collection is failing" if public_source_stale_since else "")
+    )
 
     history = load_snapshot_history()
     daily = daily_metrics(history)
@@ -2304,6 +2507,7 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
     first_point = history[0] if history else {}
     latest_point = history[-1] if history else {}
     tracking_start_day = first_point.get("day")
+    chaoss_backlog = chaoss_data.get("backlog", {})
     cards = [
         ("GHCR Downloads", compact(ghcr_data.get("total_downloads")), "Cumulative total"),
         (
@@ -2311,22 +2515,31 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
             compact(release_data.get("payload_downloads_total")),
             f"Cumulative · snapshots since {tracking_start_day or 'first snapshot'}",
         ),
-        ("Observed Clones", compact(observed_clone_events), f"Tracked since {clone_first_day or 'first stored day'}"),
+        (
+            "Unique Visitors — 14 Days",
+            compact(github_data.get("traffic", {}).get("views_uniques_14d")),
+            "GitHub repository traffic, latest window",
+        ),
         (
             f"{primary_public_source_name} Tokens — Last 30 Days",
             compact(primary_public_source.get("reported_total_tokens")),
-            (
-                f"{primary_public_source.get('window_start', 'n/a')} to "
-                f"{primary_public_source.get('window_end', 'n/a')}"
-            ),
+            public_window,
         ),
-        ("Repo Stars", compact(github_data.get("stars")), f"Current · history since {tracking_start_day or 'first snapshot'}"),
+        (
+            "Outside Issues Waiting 7+ Days",
+            compact(chaoss_backlog.get("issues_unanswered_after_7d")),
+            f"No answer yet · of {metric(chaoss_backlog.get('open_outside_issues'))} open from outside the project",
+        ),
         (
             "Bootstrap Script",
             compact(release_data.get("bootstrap_downloads_total")),
             f"Cumulative · snapshots since {tracking_start_day or 'first snapshot'}",
         ),
-        ("Clones — 14 Days", compact(github_data.get("traffic", {}).get("clones_14d")), "Latest rolling window"),
+        (
+            "PRs Awaiting First Review",
+            compact(chaoss_backlog.get("prs_awaiting_first_review")),
+            f"Of {metric(chaoss_backlog.get('ready_prs'))} open PRs marked ready",
+        ),
         ("GHCR — 30 Days", compact(ghcr_data.get("last_30_downloads")), "Recent container downloads"),
     ]
 
@@ -2362,8 +2575,6 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
         [
             item.get("Name"),
             item.get("Version"),
-            item.get("NumVotes"),
-            f"{item.get('Popularity', 0):.6f}",
             item.get("Maintainer"),
         ]
         for item in aur_data.get("packages", [])
@@ -2394,14 +2605,20 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
     chaoss_issues = chaoss_data.get("issues", {})
     chaoss_contributors = chaoss_data.get("contributors", {})
     chaoss_releases = chaoss_data.get("releases", {})
+    chaoss_review = chaoss_data.get("review_concentration", {})
+    chaoss_outside_issues = chaoss_data.get("outside_issues", {})
     chaoss_rows = [
         ["Issue first response", chaoss_issues.get("median_first_response_hours"), "Median hours", "First non-author, non-bot comment"],
         ["Issues answered within 48h", f"{chaoss_issues['responded_within_48h_pct']:.1f}%" if chaoss_issues.get("responded_within_48h_pct") is not None else None, "Eligible issues", "Unanswered items younger than 48 hours are pending, not late"],
+        ["Outside issues answered within 48h", f"{chaoss_outside_issues['responded_within_48h_pct']:.1f}%" if chaoss_outside_issues.get("responded_within_48h_pct") is not None else None, "Eligible issues", "Issues from people outside the project only" + (f"; median first response {metric(chaoss_outside_issues['median_first_response_hours'])} h" if chaoss_outside_issues.get("median_first_response_hours") is not None else "")],
         ["PR first response", chaoss_prs.get("median_first_response_hours"), "Median hours", "First non-author, non-bot comment or review"],
         ["PRs answered within 48h", f"{chaoss_prs['responded_within_48h_pct']:.1f}%" if chaoss_prs.get("responded_within_48h_pct") is not None else None, "Eligible PRs", "Unanswered items younger than 48 hours are pending, not late"],
         ["PR closure throughput", f"{chaoss_prs['closure_throughput_ratio'] * 100:.1f}%" if chaoss_prs.get("closure_throughput_ratio") is not None else None, "Closed / opened", "Closures during window divided by PRs opened during window"],
         ["Active commit contributors", chaoss_contributors.get("active_commit_contributors"), "People", "Non-bot default-branch commit authors"],
         ["Contributor absence factor", chaoss_contributors.get("contributor_absence_factor_50pct"), "People for 50%", "Smallest commit-author set responsible for half of commits"],
+        ["Outside issues waiting 7+ days", chaoss_backlog.get("issues_unanswered_after_7d"), "Open issues", "From people outside the project, with no reply yet" + age_breakdown(chaoss_backlog.get("issues_unanswered_by_age"))],
+        ["PRs awaiting first review", chaoss_backlog.get("prs_awaiting_first_review"), "Ready PRs", "No review from anyone but the author" + age_breakdown(chaoss_backlog.get("prs_awaiting_first_review_by_age"))],
+        ["Review share of busiest two", f"{chaoss_review['top_two_share_pct']:.1f}%" if chaoss_review.get("top_two_share_pct") is not None else None, "Reviewed PRs", f"PRs opened in the window that got a review, reviewed by either of the two busiest reviewers ({metric(chaoss_review.get('reviewers'))} reviewers in all)"],
         ["Stable releases", chaoss_releases.get("stable_releases"), "Count", "Published non-prerelease releases"],
         ["Stable release interval", chaoss_releases.get("median_days_between_stable_releases"), "Median days", "Most recent 20 stable-release intervals"],
     ]
@@ -2418,11 +2635,6 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
     popular_path_rows = [
         [item.get("path"), item.get("title"), item.get("count"), item.get("uniques")]
         for item in traffic.get("popular_paths", [])[:10]
-    ]
-
-    docker_rows = [
-        [item["repo_name"], item["pull_count"], item["star_count"], item.get("short_description") or ""]
-        for item in docker_hub_data.get("top_community_results", [])[:8]
     ]
 
     public_daily_rows = [
@@ -2458,9 +2670,14 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
             "Currently published asset",
         ),
         (
-            "crates.io downloads",
-            latest_point.get("crates_downloads") if latest_point else None,
-            "Publisher total",
+            "zeroclaw crate",
+            latest_point.get("zeroclaw_crate_downloads") if latest_point else None,
+            "crates.io total",
+        ),
+        (
+            "aardvark-sys crate",
+            latest_point.get("aardvark_sys_crate_downloads") if latest_point else None,
+            "Hardware bindings, mostly fetched as a dependency; not counted as distribution",
         ),
     ]
     current_repo_rows = [
@@ -2490,21 +2707,30 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
     for label, key, note in [
         ("Homebrew installs 365d", "homebrew_installs_365d", "Rolling 365-day Homebrew install events"),
         ("Repo views 14d", "repo_views_14d", "Rolling 14-day GitHub repository views"),
-        ("Repo clones 14d", "repo_clones_14d", "Rolling 14-day GitHub repository clone events"),
         ("PRs merged 7d", "prs_merged_7d", "Rolling 7-day merged pull requests"),
         ("Issues opened 7d", "issues_opened_7d", "Rolling 7-day opened issues"),
     ]:
         current = latest_point.get(key) if latest_point else None
         rolling_metric_rows.append([label, current, note])
+    rolling_metric_rows.insert(
+        2,
+        [
+            "Repo unique visitors 14d",
+            github_data.get("traffic", {}).get("views_uniques_14d"),
+            "Rolling 14-day unique GitHub visitors",
+        ],
+    )
 
     methodology_rows = [
-        ["GitHub stars/forks", "CHAOSS-style project popularity", metric_coverage("current", tracking_start_day), "GitHub repository metadata counters."],
-        ["GitHub views/clones", "Attention and source-install proxy", "Rolling 14d", "GitHub Insights traffic API; no lifetime clone/view total is exposed."],
-        ["Observed clone history", "Source-install adoption proxy", metric_coverage("observed", clone_first_day), "Deduped daily clone rows stored from the rolling GitHub traffic API."],
+        ["GitHub stars/forks", "Context only", metric_coverage("current", tracking_start_day), "GitHub repository metadata counters. They mostly accumulate, so they are context, not adoption measures."],
+        ["GitHub unique visitors", "Attention", "Rolling 14d", "GitHub Insights traffic API; no lifetime total is exposed."],
+        ["Observed clone history", "Diagnostic", metric_coverage("observed", clone_first_day), "Deduped daily clone rows from the rolling GitHub traffic API. Clone events are dominated by automation; unique cloners are the usable figure."],
         ["Referrers and paths", "Discovery channels", "Rolling top 10", "GitHub Insights top referrers and popular content for the recent traffic window."],
         ["GHCR downloads", "Container distribution", metric_coverage("cumulative"), "Authenticated package UI counters; REST package objects omit pulls."],
-        ["Release payload assets", "Binary distribution", metric_coverage("cumulative"), "Currently published GitHub release asset counters, excluding install.sh bootstrap downloads."],
-        ["crates.io downloads", "Rust package distribution", metric_coverage("cumulative"), "crates.io publisher counters across tracked ZeroClaw crates."],
+        ["Release payload assets", "Binary distribution", metric_coverage("cumulative"), "Currently published GitHub release asset counters: archives, desktop installers (.exe, .msi, .deb, AppImage, .dmg), excluding install.sh bootstrap downloads, checksums, signatures, SBOMs and verification archives. Daily changes are not computed across a change in this definition."],
+        ["crates.io downloads", "Rust package distribution", metric_coverage("cumulative"), "crates.io counters. Only the zeroclaw crate counts toward distribution; aardvark-sys is reported on its own line."],
+        ["Open backlog", "Maintainer load", "Current", "Issues from people outside the project with no non-author, non-bot reply after 7 days; ready PRs with no review yet."],
+        ["Review concentration", "Maintainer dependence", f"Rolling {ACTIVITY_WINDOW_DAYS}d", "Of PRs opened in the window that got a review, the share reviewed by the two busiest reviewers."],
         ["Homebrew installs", "Package-manager adoption", "Rolling 30d/90d/365d", "Homebrew anonymous install analytics, not lifetime downloads."],
         ["CHAOSS starter health", "Responsiveness, sustainability, release cadence", f"Rolling {ACTIVITY_WINDOW_DAYS}d", "Human responses exclude authors and bot accounts; definitions are recorded in each snapshot."],
         [f"{primary_public_source_name} usage", "Provider-attributed ecosystem activity", "Provider-published rolling window", "Daily provider observations are deduplicated by source, entity, and UTC day."],
@@ -2807,7 +3033,7 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
 	              </div>
 	              <span class="coverage-badge coverage-badge--current">Current</span>
 	            </div>
-	            <p class="metric-group-copy">Daily history is stored from {html.escape(tracking_start_day or "the first snapshot")} forward.</p>
+	            <p class="metric-group-copy">Context, not adoption: stars and forks mostly accumulate and say little about use. Daily history is stored from {html.escape(tracking_start_day or "the first snapshot")} forward.</p>
 	            {metric_list(current_repo_rows)}
 	          </article>
 	        </div>
@@ -2821,15 +3047,12 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
 	      <h3 style="margin-top:16px;">Rolling windows</h3>
 	      <p class="note">Latest values only; these sources do not expose lifetime totals.</p>
 	      {table(["Metric", "Current window", "Window"], rolling_metric_rows)}
-	      <h3 style="margin-top:16px;">Observed clone history</h3>
-	      <p class="note">Observed total from {html.escape(clone_first_day or "the first stored clone day")} through {html.escape(clone_latest_day or "n/a")}. GitHub exposes only 14 days at a time; unique cloners may repeat across days.</p>
-	      {table(["UTC day", "Clone events", "Daily unique cloners", "Observed cumulative"], clone_history_rows)}
 		    </section>
 
     <section id="openrouter">
       <div class="section-head">
         <h2>{html.escape(primary_public_source_name)} Usage — Last 30 Days</h2>
-        <p class="muted">{html.escape(str(primary_public_source.get("window_start", "n/a")))} to {html.escape(str(primary_public_source.get("window_end", "n/a")))}</p>
+        <p class="muted">{html.escape(public_window)}</p>
       </div>
       <h3>Attributed tokens by UTC day</h3>
       {svg_bars(public_usage_history, date_key="day", value_key="total_tokens", aria_label="OpenRouter-attributed tokens by UTC day")}
@@ -2874,7 +3097,7 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
 	        <div>{table(["Release", "Published", "Age", "Payload downloads", "install.sh", "Payload avg/wk", "Observed first 21d/wk", "Observed latest-stable/wk", "Observed latest-stable window"], release_rows)}</div>
         <div>{table(["Asset category", "Downloads", "Share"], mix_rows)}</div>
       </div>
-      <p class="callout"><code>install.sh</code> is a bootstrap path: default installs clone and build the repo, while <code>--prebuilt</code> downloads release payload assets. Treat repo clone traffic as the better proxy for source-build installs. First-21-day and latest-stable rates are computed only from stored snapshots.</p>
+      <p class="callout"><code>install.sh</code> is a bootstrap path: default installs clone and build the repo, while <code>--prebuilt</code> downloads release payload assets. Unique cloners are a rough proxy for source-build installs; raw clone events are not. First-21-day and latest-stable rates are computed only from stored snapshots.</p>
     </section>
 
 	    <section id="activity">
@@ -2889,6 +3112,10 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
           <h3 style="margin-top:16px;">Clones</h3>
           {svg_bars(repo_clone_rows, date_key="timestamp", value_key="count")}
           <p class="note">Views: {metric(github_data.get("traffic", {}).get("views_14d"))} total, {metric(github_data.get("traffic", {}).get("views_uniques_14d"))} unique. Clones: {metric(github_data.get("traffic", {}).get("clones_14d"))} total, {metric(github_data.get("traffic", {}).get("clones_uniques_14d"))} unique.</p>
+          <p class="note">Clone events are a diagnostic, not an adoption measure: CI systems and mirrors clone repeatedly, and events per unique cloner have climbed from about 14 in July to over 30. Read unique cloners instead.</p>
+          <h3 style="margin-top:16px;">Observed clone history</h3>
+          <p class="note">Observed from {html.escape(clone_first_day or "the first stored clone day")} through {html.escape(clone_latest_day or "n/a")}. GitHub exposes only 14 days at a time; unique cloners may repeat across days.</p>
+          {table(["UTC day", "Clone events", "Daily unique cloners", "Observed cumulative"], clone_history_rows)}
         </div>
 	        <div>
 	          {table(["Pulse metric", "Count"], pulse_rows)}
@@ -2915,25 +3142,15 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
         </div>
         <div>
           <h3>AUR</h3>
-          {table(["Package", "Version", "Votes", "Popularity", "Maintainer"], aur_rows)}
+          {table(["Package", "Version", "Maintainer"], aur_rows)}
           <h3 style="margin-top:16px;">Scoop Bucket</h3>
           {table(["Metric", "Value"], [
               ["Manifest version", scoop_data.get("manifest_version")],
-              ["Repo views 14d", scoop_data.get("traffic", {}).get("views_14d")],
-              ["Repo clones 14d", scoop_data.get("traffic", {}).get("clones_14d")],
-              ["Stars", scoop_data.get("repo", {}).get("stars")],
           ])}
+          <p class="note">AUR and Scoop are shown for packaging freshness only. Votes, popularity, and bucket traffic are not adoption measures.</p>
         </div>
       </div>
       <p class="callout">Do not add package-manager counts together as unique users. Homebrew, Scoop, and installers can ultimately fetch GitHub release assets, and GHCR counts image pulls rather than people.</p>
-    </section>
-
-    <section>
-      <div class="section-head">
-        <h2>Docker Hub Search</h2>
-        <p class="muted">No official Docker Hub image found; these are community results</p>
-      </div>
-      {table(["Repository", "Pulls", "Stars", "Description"], docker_rows)}
     </section>
 
 	    <section id="about">
