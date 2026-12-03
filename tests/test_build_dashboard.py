@@ -94,6 +94,23 @@ class PublicInferenceUsageTests(unittest.TestCase):
             (SCRIPT_PATH.parents[1] / "assets" / "zeroclaw-wordmark-transparent.png").is_file()
         )
 
+    CURRENT_PAGE = r'''\"totalTokens\":300,\"rank\":null,\"modelsUsed\":2,\"oriHarnessHref\":\"$undefined\"
+    \"data\":{\"daily\":[{\"x\":\"2026-12-01 00:00:00\",\"ys\":{\"vendor/model-a-20260801\":200,\"Others\":100}}],\"weekly\":[{\"x\":\"2026-11-24\",\"ys\":{\"vendor/model-a-20260801\":900}}]},\"appName\":\"ZeroClaw\",\"forecastFromTimestamp\":1796243481885}
+    \"appModelAnalytics\":[{\"date\":\"2026-12-01\",\"model_permaslug\":\"vendor/model-a-20260801\",\"total_tokens\":200}],\"appName\":\"ZeroClaw\"'''
+
+    def test_parses_current_openrouter_page_shape(self):
+        parsed = dashboard.parse_openrouter_app_page(self.CURRENT_PAGE)
+        self.assertEqual(300, parsed["reported_total_tokens"])
+        self.assertEqual(1, len(parsed["daily"]))
+        self.assertEqual("2026-12-01 00:00:00", parsed["daily"][0]["x"])
+        self.assertEqual(200, parsed["model_totals"][0]["total_tokens"])
+
+    def test_openrouter_page_without_chart_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, "daily usage chart"):
+            dashboard.parse_openrouter_app_page(
+                r'\"totalTokens\":300,\"rank\":null,\"modelsUsed\":2 \"appModelAnalytics\":[{\"x\":1}],\"appName\":\"ZeroClaw\"'
+            )
+
     def test_parses_embedded_openrouter_usage(self):
         parsed = dashboard.parse_openrouter_app_page(self.PAGE)
         self.assertEqual(300, parsed["reported_total_tokens"])
@@ -343,6 +360,144 @@ class ChaossMetricTests(unittest.TestCase):
     def test_contributor_absence_factor_reaches_half_of_commits(self):
         self.assertEqual(2, dashboard.contributor_absence_factor({"a": 40, "b": 20, "c": 20, "d": 20}))
         self.assertIsNone(dashboard.contributor_absence_factor({}))
+
+
+class BacklogMetricTests(unittest.TestCase):
+    @staticmethod
+    def item(days_old, *, association="NONE", author="someone", comments=(), reviews=None, draft=False):
+        created = (dashboard.NOW - dt.timedelta(days=days_old)).isoformat()
+        row = {
+            "createdAt": created,
+            "authorAssociation": association,
+            "author": {"login": author, "__typename": "Bot" if author.endswith("[bot]") else "User"},
+            "comments": {"nodes": [{"createdAt": created, "author": {"login": login, "__typename": "User"}} for login in comments]},
+            "isDraft": draft,
+        }
+        if reviews is not None:
+            row["reviews"] = {"nodes": [{"submittedAt": created, "author": {"login": login, "__typename": "User"}} for login in reviews]}
+            row["reviews"]["totalCount"] = len(reviews)
+        row["comments"]["totalCount"] = len(comments)
+        return row
+
+    def test_counts_only_outside_issues_unanswered_for_a_week(self):
+        issues = [
+            self.item(10),  # waiting
+            self.item(40, comments=["someone"]),  # only the author has spoken: still waiting
+            self.item(100),  # waiting
+            self.item(10, comments=["maintainer"]),  # answered
+            self.item(3),  # too new to count
+            self.item(10, association="MEMBER", author="maintainer"),  # a maintainer's own to-do
+            self.item(10, author="renovate[bot]"),  # bot-filed
+        ]
+        backlog = dashboard.summarize_open_backlog(issues, [])
+        self.assertEqual(5, backlog["open_outside_issues"])
+        self.assertEqual(3, backlog["issues_unanswered_after_7d"])
+        self.assertEqual({"7 to 30 days": 1, "30 to 90 days": 1, "over 90 days": 1}, backlog["issues_unanswered_by_age"])
+
+    def test_counts_ready_prs_with_no_review_by_age(self):
+        prs = [
+            self.item(1, reviews=[]),
+            self.item(10, reviews=["someone"]),  # the author's own review does not count
+            self.item(10, reviews=["maintainer"]),  # reviewed
+            self.item(40, reviews=[], draft=True),  # drafts are not waiting on review
+        ]
+        backlog = dashboard.summarize_open_backlog([], prs)
+        self.assertEqual(3, backlog["ready_prs"])
+        self.assertEqual(1, backlog["draft_prs"])
+        self.assertEqual(2, backlog["prs_awaiting_first_review"])
+        self.assertEqual(1, backlog["prs_awaiting_first_review_by_age"]["under 2 days"])
+        self.assertEqual(1, backlog["prs_awaiting_first_review_by_age"]["7 to 30 days"])
+
+    def test_outside_item_excludes_maintainers_and_bots(self):
+        self.assertTrue(dashboard.is_outside_item(self.item(1, association="CONTRIBUTOR")))
+        self.assertTrue(dashboard.is_outside_item(self.item(1, association="NONE")))
+        self.assertFalse(dashboard.is_outside_item(self.item(1, association="COLLABORATOR")))
+        self.assertFalse(dashboard.is_outside_item(self.item(1, author="dependabot[bot]")))
+
+    def test_item_with_unread_replies_is_not_called_waiting(self):
+        issue = self.item(10, comments=["someone"] * 20)
+        issue["comments"]["totalCount"] = 25  # a reply may sit past the first 20
+        pr = self.item(10, reviews=["someone"])
+        pr["reviews"]["totalCount"] = 150
+        backlog = dashboard.summarize_open_backlog([issue], [pr])
+        self.assertEqual(0, backlog["issues_unanswered_after_7d"])
+        self.assertEqual(0, backlog["prs_awaiting_first_review"])
+
+    def test_pending_review_does_not_count(self):
+        pr = self.item(1, reviews=["maintainer"])
+        pr["reviews"]["nodes"][0]["submittedAt"] = None
+        self.assertEqual(1, dashboard.summarize_open_backlog([], [pr])["prs_awaiting_first_review"])
+
+    def test_review_share_of_busiest_two(self):
+        prs = [
+            self.item(1, reviews=["a"]),
+            self.item(1, reviews=["a", "b"]),
+            self.item(1, reviews=["b"]),
+            self.item(1, reviews=["c"]),
+            self.item(1, reviews=[]),  # unreviewed: not in the denominator
+        ]
+        concentration = dashboard.summarize_review_concentration(prs)
+        self.assertEqual(4, concentration["reviewed_prs"])
+        self.assertEqual(3, concentration["reviewers"])
+        self.assertEqual(75.0, concentration["top_two_share_pct"])
+
+
+class ReleaseFilterTests(unittest.TestCase):
+    def test_desktop_installers_count_and_verification_files_do_not(self):
+        for name in [
+            "ZeroClaw-windows-x64-setup.exe",
+            "ZeroClaw-windows-x64.msi",
+            "ZeroClaw-linux-amd64.deb",
+            "ZeroClaw-linux-x86_64.AppImage",
+            "ZeroClaw.dmg",
+            "zeroclaw-x86_64-pc-windows-msvc.zip",
+        ]:
+            self.assertTrue(dashboard.is_payload_asset(name), name)
+        for name in [
+            "zeroclaw-v0.9.0-verification.tar.gz",
+            "zeroclaw-v0.9.0-sbom.cdx.json",
+            "zeroclaw.spdx.json",
+            "SHA256SUMS",
+            "zeroclaw-aarch64-apple-darwin.tar.gz.sigstore.json",
+            "zeroclaw-checksums.zip",
+            "zeroclaw-signatures.tar.gz",
+            "ZeroClaw-v0.9.0-SBOM.tar.gz",
+            "index.html",
+        ]:
+            self.assertFalse(dashboard.is_installable_asset(name), name)
+        self.assertEqual("Windows installer", dashboard.asset_category("ZeroClaw-windows-x64-setup.exe"))
+        self.assertEqual("Linux package", dashboard.asset_category("ZeroClaw-linux-amd64.deb"))
+
+    def test_daily_release_delta_is_not_taken_across_a_definition_change(self):
+        history = [
+            {"day": "2026-12-01", "generated_at": "2026-12-01T06:00:00Z", "release_asset_filter": 1,
+             "release_downloads": 1000, "release_payload_downloads": 900, "ghcr_downloads": 10, "zeroclaw_crate_downloads": 5},
+            {"day": "2026-12-02", "generated_at": "2026-12-02T06:00:00Z", "release_asset_filter": 2,
+             "release_downloads": 9000, "release_payload_downloads": 8900, "ghcr_downloads": 20, "zeroclaw_crate_downloads": 6},
+            {"day": "2026-12-03", "generated_at": "2026-12-03T06:00:00Z", "release_asset_filter": 2,
+             "release_downloads": 9100, "release_payload_downloads": 9000, "ghcr_downloads": 30, "zeroclaw_crate_downloads": 7},
+        ]
+        with (
+            mock.patch.object(dashboard, "observed_clone_history", return_value=[]),
+            mock.patch.object(dashboard, "observed_public_usage_history", return_value=[]),
+        ):
+            rows = dashboard.daily_metrics(history)["rows"]
+        self.assertIsNone(rows[1]["deltas"]["release_payload_downloads"])
+        self.assertIsNone(rows[1]["aggregate_distribution_delta"])
+        self.assertEqual(100, rows[2]["deltas"]["release_payload_downloads"])
+        self.assertEqual(111, rows[2]["aggregate_distribution_delta"])
+
+    def test_weekly_rate_skips_a_definition_change(self):
+        start = dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc)
+        points = [
+            {"generated_at": "2026-12-01T00:00:00+00:00", "downloads": 100, "asset_filter": 1},
+            {"generated_at": "2026-12-02T00:00:00+00:00", "downloads": 110, "asset_filter": 1},
+            {"generated_at": "2026-12-03T00:00:00+00:00", "downloads": 500, "asset_filter": 2},
+            {"generated_at": "2026-12-04T00:00:00+00:00", "downloads": 510, "asset_filter": 2},
+        ]
+        rate = dashboard.weekly_observed_release_rate(points, start, start + dt.timedelta(days=5))
+        self.assertEqual(20, rate["downloads"])
+        self.assertAlmostEqual(2.0, rate["days"])
 
 
 class SnapshotTests(unittest.TestCase):

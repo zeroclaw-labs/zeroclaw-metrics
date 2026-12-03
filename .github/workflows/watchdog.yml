@@ -1,0 +1,35 @@
+name: Metrics Watchdog
+
+# Fails when the newest snapshot is more than 36 hours old, so a collection that
+# stopped (a skipped schedule, a disabled workflow, an expired token) shows up as a
+# failed run. GitHub emails a failed scheduled run to whoever last set its cron.
+on:
+  schedule:
+    - cron: "43 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      test_alert:
+        description: "Fail on purpose, to check that the failure email arrives"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  fresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Check the newest snapshot is recent
+        run: python3 scripts/check_health.py --fresh --max-age-hours 36
+
+      - name: Test alert
+        if: ${{ inputs.test_alert }}
+        run: |
+          echo "::error::Test alert requested from the Actions tab; nothing is wrong with the metrics."
+          exit 1

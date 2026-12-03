@@ -59,6 +59,23 @@ jobs:
         with:
           path: _site
 
+  # Runs beside the deploy, so a broken source fails the run (and sends GitHub's
+  # failure email) without holding back the dashboard.
+  health:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # The branch head, which includes the snapshot the collect job just pushed.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Check every source and the daily series
+        run: python3 scripts/check_health.py --sources
+
   deploy:
     environment:
       name: github-pages
