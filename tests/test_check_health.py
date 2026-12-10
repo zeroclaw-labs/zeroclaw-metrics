@@ -125,6 +125,30 @@ class DailyProblemTests(unittest.TestCase):
         self.assertIn("not rebuilt", problems[0])
 
 
+class SweepWarningTests(unittest.TestCase):
+    def rows(self, sweep, *, on_newest=True):
+        rows = [row("2026-12-06", "2026-12-06T15:37:09+00:00"), row("2026-12-07", "2026-12-07T15:00:00+00:00")]
+        rows[-1 if on_newest else 0]["release_sweep"] = sweep
+        return rows
+
+    def test_install_script_sweep_warns_about_install_script_only(self):
+        rows = self.rows({"kinds": ["install.sh"], "old_releases_moving": 0, "install_sh_releases_moving": 130, "install_sh_releases": 130})
+        warnings = health.daily_warnings(rows)
+        self.assertEqual(1, len(warnings))
+        self.assertIn("install.sh moved on 130 of 130 releases", warnings[0])
+        self.assertIn("install.sh figure left out", warnings[0])
+        self.assertNotIn("weekly", warnings[0])
+        self.assertEqual([], health.daily_problems(rows, latest_on("2026-12-07"), stalled_days=2))
+
+    def test_payload_sweep_warns_about_rates_too(self):
+        warnings = health.daily_warnings(self.rows({"kinds": ["payloads"], "old_releases_moving": 33}))
+        self.assertIn("33 old releases", warnings[0])
+        self.assertIn("weekly rates", warnings[0])
+
+    def test_older_sweep_is_not_repeated(self):
+        self.assertEqual([], health.daily_warnings(self.rows({"kinds": ["payloads"], "old_releases_moving": 30}, on_newest=False)))
+
+
 class FreshnessTests(unittest.TestCase):
     def test_stale_snapshot_is_reported(self):
         now = dt.datetime(2026, 12, 4, 0, 0, tzinfo=dt.timezone.utc)

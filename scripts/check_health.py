@@ -83,16 +83,33 @@ def daily_problems(rows: list[dict[str, Any]], latest: dict[str, Any], stalled_d
 
 
 def daily_warnings(rows: list[dict[str, Any]]) -> list[str]:
+    warnings = []
+    sweep = rows[-1].get("release_sweep") if rows else None
+    if sweep:
+        kinds = sweep.get("kinds", [])
+        moved = {
+            "payloads": f"{sweep.get('old_releases_moving')} old releases gained payload downloads at once",
+            "install.sh": f"install.sh moved on {sweep.get('install_sh_releases_moving')} of "
+            f"{sweep.get('install_sh_releases')} releases that carry it",
+        }
+        detail = "; ".join(moved[kind] for kind in kinds if kind in moved)
+        left_out = (
+            "release payload and install.sh figures left out of the daily series and weekly rates"
+            if "payloads" in kinds
+            else "the install.sh figure left out of the daily series"
+        )
+        warnings.append(f"release downloads for {rows[-1]['day']} look like an automated sweep ({detail}): {left_out}")
     if len(rows) < 2:
-        return []
+        return warnings
     skipped = (dt.date.fromisoformat(rows[-1]["day"]) - dt.date.fromisoformat(rows[-2]["day"])).days - 1
     if skipped <= 0:
-        return []
+        return warnings
     hours = (parse_time(rows[-1]["snapshot_at"]) - parse_time(rows[-2]["snapshot_at"])).total_seconds() / 3600
-    return [
+    warnings.append(
         f"no snapshot closed {skipped} UTC day(s) between {rows[-2]['day']} and {rows[-1]['day']} "
-        f"({hours:.1f} h apart): the scheduled run was skipped or started late; the next daily change covers the gap"
-    ]
+        f"({hours:.1f} h apart): the next daily change covers the gap; the Actions run history shows why"
+    )
+    return warnings
 
 
 def freshness_problems(latest: dict[str, Any], now: dt.datetime, max_age_hours: float) -> list[str]:
