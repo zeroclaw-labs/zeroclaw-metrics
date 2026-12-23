@@ -1321,8 +1321,8 @@ def load_release_history() -> dict[str, list[dict[str, Any]]]:
 
 # An automated pass over many releases (a mirror, a scanner, a script looping over tags) shows
 # up as old releases all moving at once. People fetch the newest releases; an old one sees a few
-# downloads a day. On 2026-07-31..08-08 about 30 old releases each gained 100-550 payload downloads
-# a day, and on 2026-12-08 install.sh went up on 130 releases, 129 of them by exactly one.
+# downloads a day. On 2026-07-31..08-08, 5 to 33 old releases a day each gained 52 to 554 payload
+# downloads, and on 2026-12-08 install.sh went up on 130 releases, 129 of them by exactly one.
 SWEEP_RECENT_DAYS = 30  # releases this young, and the newest two stable ones, are left out of the test
 SWEEP_MIN_OLD_RELEASES = 5
 SWEEP_MIN_DAILY_PER_RELEASE = 50  # payload downloads per 24 h, for each of those old releases
