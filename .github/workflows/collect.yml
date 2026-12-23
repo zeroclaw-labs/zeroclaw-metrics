@@ -2,11 +2,10 @@ name: Collect Metrics
 
 on:
   schedule:
-    - cron: "17 6 * * *"
-    # Catch-up: scheduled runs here start 9 to 25 hours late, sometimes after midnight UTC
-    # (2026-12-01), and can fail at startup (2026-12-07). Either run collects only if no
-    # snapshot exists yet for the current UTC day.
-    - cron: "17 18 * * *"
+    # Every six hours, but only the first run to start in a UTC day collects; the rest skip.
+    # GitHub starts scheduled runs here hours late, sometimes after midnight UTC (2026-12-01,
+    # 2026-12-14), and a run can fail at startup (2026-12-07), so one try a day misses days.
+    - cron: "17 */6 * * *"
   workflow_dispatch:
 
 permissions:

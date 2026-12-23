@@ -27,9 +27,8 @@ def snapshot(day: dt.date) -> str:
 class CollectWorkflowTests(unittest.TestCase):
     text = COLLECT.read_text()
 
-    def test_two_daily_schedules(self):
-        self.assertIn('cron: "17 6 * * *"', self.text)
-        self.assertIn('cron: "17 18 * * *"', self.text)
+    def test_collection_is_tried_every_six_hours(self):
+        self.assertEqual(["17 */6 * * *"], re.findall(r'- cron: "([^"]+)"', self.text))
 
     def test_a_skipped_run_publishes_and_checks_nothing(self):
         collect = job(self.text, "collect")
