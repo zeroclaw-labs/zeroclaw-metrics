@@ -12,7 +12,8 @@ timestamped, point-in-time snapshots so trends can be computed over time.
 - `assets/` - canonical ZeroClaw mark and Midnight/Ice dashboard theme.
 - `data/latest.json` - latest metrics snapshot.
 - `data/daily.json` - generated day-by-day close and delta view.
-- `data/metrics.sqlite` - generated SQLite database for ad hoc queries.
+- `data/metrics.sqlite` - generated SQLite database for ad hoc queries, published
+  with the dashboard and not stored in git.
 - `data/snapshots/` - immutable historical snapshots.
 - `scripts/build_dashboard.py` - collector and dashboard renderer.
 - `tests/` - collector parsing and metric-definition regression tests.
@@ -34,6 +35,19 @@ compute deltas against the prior UTC day close. The SQLite database also include
 snapshot JSON and normalized tables for common queries. Clone history appears in
 `data/daily.json` and the `observed_clone_history` SQLite table by deduplicating
 daily clone rows from the stored GitHub traffic snapshots.
+
+The SQLite database is published with the dashboard, at
+<https://zeroclaw-labs.github.io/zeroclaw-metrics/data/metrics.sqlite>. Git does
+not store it, because GitHub refuses files over 100 MiB and the database grows
+with every snapshot. To build it from a checkout, without collecting anything:
+
+```sh
+python3 scripts/build_dashboard.py --database-only
+```
+
+For the database as it stood after an earlier collection, check out that
+collection's commit first. Older commits, which have no such option, contain the
+file itself.
 
 Public inference history uses the same snapshot-first approach. Each provider
 adapter emits a source-neutral contract with an entity, published usage window,
