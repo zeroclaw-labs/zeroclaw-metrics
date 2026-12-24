@@ -7,6 +7,7 @@ snapshot plus a self-contained HTML dashboard into this repository.
 
 from __future__ import annotations
 
+import argparse
 import datetime as dt
 import hashlib
 import html
@@ -1573,7 +1574,7 @@ def observed_public_usage_history() -> list[dict[str, Any]]:
     return rows
 
 
-def build_sqlite_database(daily: dict[str, Any]) -> None:
+def build_sqlite_database(daily: dict[str, Any], generated_at: str | None = None) -> None:
     tmp_path = DATABASE_PATH.with_suffix(".sqlite.tmp")
     if tmp_path.exists():
         tmp_path.unlink()
@@ -1825,7 +1826,7 @@ def build_sqlite_database(daily: dict[str, Any]) -> None:
     conn.executemany(
         "INSERT INTO metadata(key, value) VALUES (?, ?)",
         [
-            ("generated_at", NOW.isoformat()),
+            ("generated_at", generated_at or NOW.isoformat()),
             ("repo", FULL_REPO),
             ("snapshot_schema_version", str(SNAPSHOT_SCHEMA_VERSION)),
             ("source", "data/snapshots"),
@@ -3251,5 +3252,23 @@ def main() -> int:
     return 0
 
 
+def rebuild_database() -> int:
+    """Rebuild data/metrics.sqlite from the stored snapshots, collecting and writing nothing else."""
+    history = load_snapshot_history()
+    build_sqlite_database(daily_metrics(history), generated_at=history[-1]["generated_at"])
+    print(DATABASE_PATH)
+    return 0
+
+
+def cli() -> int:
+    parser = argparse.ArgumentParser(description="Collect a metrics snapshot and rebuild the dashboard from the stored ones.")
+    parser.add_argument(
+        "--database-only",
+        action="store_true",
+        help="only rebuild data/metrics.sqlite from the stored snapshots; no network, no new snapshot",
+    )
+    return rebuild_database() if parser.parse_args().database_only else main()
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(cli())
