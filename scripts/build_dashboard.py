@@ -1027,31 +1027,6 @@ def collect_scoop() -> dict[str, Any]:
     }
 
 
-def collect_docker_hub() -> dict[str, Any]:
-    official_candidates = []
-    for namespace in ["zeroclaw-labs", "zeroclawlabs", "zeroclaw", "jordanthejet"]:
-        name = f"{namespace}/zeroclaw"
-        try:
-            data = get_json(f"https://hub.docker.com/v2/repositories/{name}/")
-            official_candidates.append(data)
-        except urllib.error.HTTPError:
-            continue
-    search = get_json("https://hub.docker.com/v2/search/repositories/?query=zeroclaw&page_size=25")
-    return {
-        "official_candidates": official_candidates,
-        "search_count": search.get("count"),
-        "top_community_results": [
-            {
-                "repo_name": item.get("repo_name"),
-                "pull_count": item.get("pull_count"),
-                "star_count": item.get("star_count"),
-                "short_description": item.get("short_description"),
-            }
-            for item in search.get("results", [])[:10]
-        ],
-    }
-
-
 REQUIRED_SOURCE_FIELDS = {
     "github_repo": ("stars", "open_issues", "open_pull_requests", "traffic.views_14d", "traffic.clones_14d"),
     "releases": ("release_count", "payload_downloads_total", "published_releases"),
@@ -1082,6 +1057,22 @@ def safe_collect(name: str, fn) -> dict[str, Any]:
         return {"ok": True, "collected_at": collected_at, "data": data}
     except Exception as exc:  # Keep dashboard useful if one source flakes.
         return {"ok": False, "collected_at": collected_at, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def collector_commit() -> str | None:
+    """The commit the collector runs from, or None if git can't say. In Actions it checks out the
+    branch head, which can be newer than GITHUB_SHA, the commit the run was triggered on."""
+    try:
+        head = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True, timeout=10
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return head or None
+
+
+def collector_commits() -> dict[str, str | None]:
+    return {"commit": collector_commit(), "triggered_by_commit": os.environ.get("GITHUB_SHA")}
 
 
 def require_core_sources(snapshot: dict[str, Any]) -> None:
@@ -1314,6 +1305,10 @@ def load_release_history() -> dict[str, list[dict[str, Any]]]:
                     "generated_at": generated_at,
                     "asset_filter": asset_filter,
                     "downloads": release_payload_downloads(row),
+                    "bootstrap": release_bootstrap_downloads(row),
+                    "has_install_sh": "Install script" in row["mix"]
+                    if isinstance(row.get("mix"), dict)
+                    else (release_bootstrap_downloads(row) or 0) > 0,
                     "published_at": row["published_at"],
                     "prerelease": bool(row.get("prerelease")),
                 }
@@ -1322,6 +1317,156 @@ def load_release_history() -> dict[str, list[dict[str, Any]]]:
         tag: sorted(points, key=lambda item: item["generated_at"])
         for tag, points in history.items()
     }
+
+
+# An automated pass over many releases (a mirror, a scanner, a script looping over tags) shows
+# up as old releases all moving at once. People fetch the newest releases; an old one sees a few
+# downloads a day. On 2026-07-31..08-08, 5 to 33 old releases a day each gained 52 to 554 payload
+# downloads, and on 2026-12-08 install.sh went up on 130 releases, 129 of them by exactly one.
+SWEEP_RECENT_DAYS = 30  # releases this young, and the newest two stable ones, are left out of the test
+SWEEP_MIN_OLD_RELEASES = 5
+SWEEP_MIN_DAILY_PER_RELEASE = 50  # payload downloads per 24 h, for each of those old releases
+SWEEP_MIN_HOURS = 12  # a shorter interval is held to the 12-hour amount, so a few stray downloads don't scale up
+SWEEP_MIN_INSTALL_SH_RELEASES = 20
+SWEEP_MIN_INSTALL_SH_SHARE = 0.5  # of the releases seen carrying install.sh at both day closes
+# The install.sh test counts releases, not downloads: over a long gap, ordinary traffic spread across
+# half the releases that carry it would count too. In practice install.sh moves on 1-10 of ~130 a day.
+SWEEP_METHOD = (
+    f"An interval between day closes is a payload sweep when at least {SWEEP_MIN_OLD_RELEASES} releases, "
+    f"other than the newest two stable ones and any under {SWEEP_RECENT_DAYS} days old, each gain "
+    f"{SWEEP_MIN_DAILY_PER_RELEASE}+ payload downloads per 24 h (intervals under {SWEEP_MIN_HOURS} h count as "
+    f"{SWEEP_MIN_HOURS} h); an install.sh sweep when install.sh moves on at least "
+    f"{SWEEP_MIN_INSTALL_SH_RELEASES} releases and on {SWEEP_MIN_INSTALL_SH_SHARE:.0%} of the releases seen carrying it "
+    "at both day closes (the collector lists a release once one of its installable assets has a download); "
+    "it counts releases, not downloads, so ordinary traffic spread across that many releases would also count. "
+    "The newest two stable releases are ranked from the full release list when the snapshot has one "
+    "(from 2026-07-11). "
+    "A sweep's release deltas are left out of daily figures (a payload sweep takes install.sh with it), and a "
+    "payload sweep is left out of observed weekly rates; cumulative totals and lifetime averages stay as GitHub "
+    "counters give them."
+)
+
+
+def load_release_inventory() -> dict[str, list[dict[str, Any]]]:
+    """Every published release (tag, published_at, prerelease) by snapshot time, downloaded or not."""
+    inventory = {}
+    for _, snapshot in load_snapshot_documents():
+        published = data_for(snapshot, "releases").get("published_releases")
+        if snapshot.get("generated_at") and isinstance(published, list):
+            inventory[snapshot["generated_at"]] = published
+    return inventory
+
+
+def release_sweeps(
+    release_history: dict[str, list[dict[str, Any]]],
+    close_times: list[str],
+    release_inventory: dict[str, list[dict[str, Any]]] | None = None,
+) -> list[dict[str, Any]]:
+    """Intervals between consecutive day closes whose release downloads came from a pass over many releases."""
+    by_time = {
+        tag: {point["generated_at"]: point for point in points}
+        for tag, points in release_history.items()
+    }
+    sweeps = []
+    for start, end in zip(close_times, close_times[1:]):
+        hours = (parse_iso(end) - parse_iso(start)).total_seconds() / 3600
+        pairs = [(tag, at[start], at[end]) for tag, at in by_time.items() if start in at and end in at]
+        if hours <= 0 or not pairs:
+            continue
+        end_time = parse_iso(end)
+        # The newest two stable releases published by the end of the interval, by tag: from the full
+        # inventory when the snapshot has it, since a release nobody has downloaded yet is not in history.
+        published = (release_inventory or {}).get(end) or [
+            {"tag": tag, **at[end]} for tag, at in by_time.items() if end in at
+        ]
+        stable_at_end = sorted(
+            (item["published_at"], item["tag"]) for item in published if item.get("tag") and not item.get("prerelease")
+        )
+        protected = {tag for _, tag in stable_at_end[-2:]}
+
+        old_movers = 0
+        # A change in which assets count as payloads moves every counter; it is handled on its own.
+        if all(before.get("asset_filter") == after.get("asset_filter") for _, before, after in pairs):
+            needed = SWEEP_MIN_DAILY_PER_RELEASE * max(hours, SWEEP_MIN_HOURS) / 24
+            for tag, before, after in pairs:
+                if tag in protected or (end_time - parse_iso(after["published_at"])).days < SWEEP_RECENT_DAYS:
+                    continue
+                gained = delta(as_int(after.get("downloads")), as_int(before.get("downloads")))
+                if gained is not None and gained >= needed:
+                    old_movers += 1
+
+        carriers = [
+            (as_int(before.get("bootstrap")), as_int(after.get("bootstrap")))
+            for _, before, after in pairs
+            if before.get("has_install_sh")
+            and after.get("has_install_sh")
+            and as_int(before.get("bootstrap")) is not None
+            and as_int(after.get("bootstrap")) is not None
+        ]
+        install_sh_movers = sum(1 for before, after in carriers if after > before)
+
+        kinds = []
+        if old_movers >= SWEEP_MIN_OLD_RELEASES:
+            kinds.append("payloads")
+        if (
+            install_sh_movers >= SWEEP_MIN_INSTALL_SH_RELEASES
+            and install_sh_movers >= SWEEP_MIN_INSTALL_SH_SHARE * len(carriers)
+        ):
+            kinds.append("install.sh")
+        if kinds:
+            sweeps.append(
+                {
+                    "start": start,
+                    "end": end,
+                    "kinds": kinds,
+                    "old_releases_moving": old_movers,
+                    "install_sh_releases_moving": install_sh_movers,
+                    "install_sh_releases": len(carriers),
+                }
+            )
+    return sweeps
+
+
+def sweep_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Sweep days as date ranges, and how much the counters rose on them (positive net daily changes)."""
+    spans: list[list[Any]] = []
+    summary = {"payloads": 0, "payload_days": 0, "install_sh": 0, "install_sh_days": 0}
+    for index in range(1, len(rows)):
+        previous, row = rows[index - 1], rows[index]
+        kinds = (row.get("release_sweep") or {}).get("kinds") or []
+        if not kinds:
+            continue
+
+        def gained(key: str) -> int:
+            # Net change; a removed asset can make it negative, which is not a download.
+            return max(
+                delta(
+                    as_int((row.get("counters") or {}).get(key)),
+                    as_int((previous.get("counters") or {}).get(key)),
+                ) or 0,
+                0,
+            )
+
+        if "payloads" in kinds:
+            summary["payloads"] += gained("release_payload_downloads")
+            summary["payload_days"] += 1
+        summary["install_sh"] += gained("release_bootstrap_downloads")  # either kind leaves install.sh out
+        summary["install_sh_days"] += 1
+        label = " and ".join(kinds)
+        adjacent = spans and (dt.date.fromisoformat(row["day"]) - dt.date.fromisoformat(spans[-1][1])).days == 1
+        if adjacent and spans[-1][2] == label and spans[-1][3] == index - 1:
+            spans[-1][1], spans[-1][3] = row["day"], index
+        else:
+            spans.append([row["day"], row["day"], label, index])
+    summary["text"] = "; ".join(
+        f"{first}{'' if first == last else ' to ' + last} ({label})" for first, last, label, _ in spans
+    )
+    return summary
+
+
+def overlaps_sweep(start: str, end: str, sweeps: list[dict[str, Any]]) -> bool:
+    first, last = parse_iso(start), parse_iso(end)
+    return any(first < parse_iso(sweep["end"]) and last > parse_iso(sweep["start"]) for sweep in sweeps)
 
 
 def history_delta(history: list[dict[str, Any]], key: str) -> tuple[int | None, int | None, int | None]:
@@ -1400,8 +1545,26 @@ def close_by_utc_day(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [closes[day] for day in sorted(closes)]
 
 
-def daily_metrics(history: list[dict[str, Any]]) -> dict[str, Any]:
+SWEPT_KEYS = {
+    "payloads": ("release_downloads", "release_payload_downloads", "release_bootstrap_downloads"),
+    "install.sh": ("release_downloads", "release_bootstrap_downloads"),
+}
+
+
+def daily_metrics(
+    history: list[dict[str, Any]],
+    release_history: dict[str, list[dict[str, Any]]] | None = None,
+    release_inventory: dict[str, list[dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
     closes = close_by_utc_day(history)
+    sweeps = release_sweeps(
+        load_release_history() if release_history is None else release_history,
+        [point["generated_at"] for point in closes],
+        release_inventory
+        if release_inventory is not None
+        else (load_release_inventory() if release_history is None else None),
+    )
+    sweep_by_end = {sweep["end"]: sweep for sweep in sweeps}
     clone_history = observed_clone_history()
     public_usage_history = observed_public_usage_history()
     rows = []
@@ -1418,6 +1581,10 @@ def daily_metrics(history: list[dict[str, Any]]) -> dict[str, Any]:
         if previous and point.get("release_asset_filter") != previous.get("release_asset_filter"):
             for key in RELEASE_FILTERED_KEYS:
                 deltas[key] = None
+        sweep = sweep_by_end.get(point["generated_at"]) if previous else None
+        for kind in sweep["kinds"] if sweep else []:
+            for key in SWEPT_KEYS[kind]:
+                deltas[key] = None
         distribution_delta_parts = [deltas.get(key) for key in DISTRIBUTION_KEYS]
         distribution_delta = None
         if all(part is not None for part in distribution_delta_parts):
@@ -1430,6 +1597,7 @@ def daily_metrics(history: list[dict[str, Any]]) -> dict[str, Any]:
                 "counters": counters,
                 "deltas": deltas,
                 "aggregate_distribution_delta": distribution_delta,
+                "release_sweep": sweep,
             }
         )
 
@@ -1444,6 +1612,8 @@ def daily_metrics(history: list[dict[str, Any]]) -> dict[str, Any]:
         "rolling_window_delta_keys": DAILY_ROLLING_KEYS,
         "clone_history": clone_history,
         "public_usage_history": public_usage_history,
+        "release_sweep_method": SWEEP_METHOD,
+        "release_sweeps": sweeps,
         "rows": rows,
     }
 
@@ -1803,6 +1973,7 @@ def build_sqlite_database(daily: dict[str, Any]) -> None:
           value TEXT,
           PRIMARY KEY (snapshot_at, metric)
         );
+        -- Docker Hub search results; no longer collected since 2026-12, kept for older snapshots.
         CREATE TABLE docker_hub_results (
           snapshot_at TEXT NOT NULL,
           repo_name TEXT NOT NULL,
@@ -2271,34 +2442,42 @@ def weekly_observed_release_rate(
     points: list[dict[str, Any]],
     start: dt.datetime,
     end: dt.datetime,
+    sweeps: list[dict[str, Any]] = (),
 ) -> dict[str, Any]:
+    """Payload downloads per week between snapshots, leaving out a definition change and payload sweeps."""
+    sweeps = [sweep for sweep in sweeps if "payloads" in sweep.get("kinds", ())]
     window = [
         point
         for point in points
         if start <= parse_iso(point["generated_at"]) <= end and as_int(point.get("downloads")) is not None
     ]
-    if len(window) < 2:
-        return {"rate": None, "downloads": None, "days": None, "points": len(window)}
     downloads = 0
     elapsed_days = 0.0
+    excluded_days = 0.0
     for previous, point in zip(window, window[1:]):
-        if previous.get("asset_filter", 1) != point.get("asset_filter", 1):
+        days = (parse_iso(point["generated_at"]) - parse_iso(previous["generated_at"])).total_seconds() / 86400
+        if previous.get("asset_filter", 1) != point.get("asset_filter", 1) or overlaps_sweep(
+            previous["generated_at"], point["generated_at"], sweeps
+        ):
+            excluded_days += days
             continue
         downloads += (as_int(point["downloads"]) or 0) - (as_int(previous["downloads"]) or 0)
-        elapsed_days += (parse_iso(point["generated_at"]) - parse_iso(previous["generated_at"])).total_seconds() / 86400
+        elapsed_days += days
     if elapsed_days <= 0:
-        return {"rate": None, "downloads": None, "days": None, "points": len(window)}
+        return {"rate": None, "downloads": None, "days": None, "points": len(window), "excluded_days": excluded_days}
     return {
         "rate": downloads / elapsed_days * 7,
         "downloads": downloads,
         "days": elapsed_days,
         "points": len(window),
+        "excluded_days": excluded_days,
     }
 
 
 def release_velocity_rows(
     current_rows: list[dict[str, Any]],
     release_history: dict[str, list[dict[str, Any]]],
+    sweeps: list[dict[str, Any]] = (),
 ) -> list[dict[str, Any]]:
     stable_rows = sorted(
         [row for row in current_rows if not row.get("prerelease")],
@@ -2314,8 +2493,10 @@ def release_velocity_rows(
         published = parse_iso(row["published_at"])
         latest_until = parse_iso(next_stable_by_tag[row["tag"]]) if next_stable_by_tag[row["tag"]] else NOW
         points = release_history.get(row["tag"], [])
-        first_21d = weekly_observed_release_rate(points, published, min(published + dt.timedelta(days=21), NOW))
-        latest_stable = weekly_observed_release_rate(points, published, min(latest_until, NOW))
+        first_21d = weekly_observed_release_rate(
+            points, published, min(published + dt.timedelta(days=21), NOW), sweeps
+        )
+        latest_stable = weekly_observed_release_rate(points, published, min(latest_until, NOW), sweeps)
         out.append(
             {
                 **row,
@@ -2329,8 +2510,9 @@ def release_velocity_rows(
 
 def rate_cell(rate: dict[str, Any]) -> str:
     if rate.get("rate") is None:
-        points = rate.get("points")
-        if points:
+        if rate.get("excluded_days"):
+            return "n/a (left out)"
+        if rate.get("points") == 1:
             return "n/a (1 point)"
         return "n/a"
     return f"{rate['rate']:.0f}"
@@ -2338,8 +2520,11 @@ def rate_cell(rate: dict[str, Any]) -> str:
 
 def coverage_cell(rate: dict[str, Any]) -> str:
     if rate.get("days") is None:
-        return "n/a"
-    return f"{rate['downloads']:+,} over {rate['days']:.1f}d"
+        return f"n/a ({rate['excluded_days']:.1f}d left out)" if rate.get("excluded_days") else "n/a"
+    cell = f"{rate['downloads']:+,} over {rate['days']:.1f}d"
+    if rate.get("excluded_days"):
+        cell += f" ({rate['excluded_days']:.1f}d left out)"
+    return cell
 
 
 def metric_coverage(kind: str, tracking_start_day: str | None = None) -> str:
@@ -2465,7 +2650,6 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
     aur = snapshot["aur"]
     crates = snapshot["crates_io"]
     scoop = snapshot["scoop"]
-    docker_hub = snapshot["docker_hub"]
     public_usage = snapshot.get(
         "public_inference_usage", {"ok": False, "error": "not collected"}
     )
@@ -2478,7 +2662,6 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
     aur_data = aur["data"] if aur["ok"] else {}
     crates_data = crates["data"] if crates["ok"] else {}
     scoop_data = scoop["data"] if scoop["ok"] else {}
-    docker_hub_data = docker_hub["data"] if docker_hub["ok"] else {}
     public_usage_data = public_usage["data"] if public_usage.get("ok") else {}
     public_sources = public_usage_data.get("sources", [])
     primary_public_source = public_sources[0] if public_sources else {}
@@ -2544,7 +2727,7 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
     ]
 
     current_release_rows = release_rows_from_snapshot(snapshot)
-    release_velocity = release_velocity_rows(current_release_rows, release_history)
+    release_velocity = release_velocity_rows(current_release_rows, release_history, daily["release_sweeps"])
     release_rows = [
         [
             row["tag"],
@@ -2653,6 +2836,7 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
         for row in primary_public_source.get("top_models", [])[:12]
     ]
 
+    swept = sweep_summary(daily["rows"])
     cumulative_scale_rows = [
         (
             "Container downloads",
@@ -2662,12 +2846,22 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
         (
             "Prebuilt release payloads",
             latest_point.get("release_payload_downloads") if latest_point else None,
-            "Currently published assets",
+            "Currently published assets"
+            + (
+                f"; its daily rises on {swept['payload_days']} days flagged as sweeps add up to {swept['payloads']:,}"
+                if swept["payload_days"]
+                else ""
+            ),
         ),
         (
             "Bootstrap install.sh",
             latest_point.get("release_bootstrap_downloads") if latest_point else None,
-            "Currently published asset",
+            "Currently published asset"
+            + (
+                f"; its daily rises on {swept['install_sh_days']} days flagged as sweeps add up to {swept['install_sh']:,}"
+                if swept["install_sh_days"]
+                else ""
+            ),
         ),
         (
             "zeroclaw crate",
@@ -2728,6 +2922,12 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
         ["Referrers and paths", "Discovery channels", "Rolling top 10", "GitHub Insights top referrers and popular content for the recent traffic window."],
         ["GHCR downloads", "Container distribution", metric_coverage("cumulative"), "Authenticated package UI counters; REST package objects omit pulls."],
         ["Release payload assets", "Binary distribution", metric_coverage("cumulative"), "Currently published GitHub release asset counters: archives, desktop installers (.exe, .msi, .deb, AppImage, .dmg), excluding install.sh bootstrap downloads, checksums, signatures, SBOMs and verification archives. Daily changes are not computed across a change in this definition."],
+        [
+            "Release sweeps",
+            "Downloads that look like one pass over many releases, left out",
+            "Between day closes",
+            f"{SWEEP_METHOD} Found: {swept['text'] or 'none'}.",
+        ],
         ["crates.io downloads", "Rust package distribution", metric_coverage("cumulative"), "crates.io counters. Only the zeroclaw crate counts toward distribution; aardvark-sys is reported on its own line."],
         ["Open backlog", "Maintainer load", "Current", "Issues from people outside the project with no non-author, non-bot reply after 7 days; ready PRs with no review yet."],
         ["Review concentration", "Maintainer dependence", f"Rolling {ACTIVITY_WINDOW_DAYS}d", "Of PRs opened in the window that got a review, the share reviewed by the two busiest reviewers."],
@@ -2745,7 +2945,6 @@ def render_dashboard(snapshot: dict[str, Any]) -> str:
         ["AUR", "ok" if aur["ok"] else aur.get("error")],
         ["crates.io", "ok" if crates["ok"] else crates.get("error")],
         ["Scoop", "ok" if scoop["ok"] else scoop.get("error")],
-        ["Docker Hub search", "ok" if docker_hub["ok"] else docker_hub.get("error")],
         [
             f"{primary_public_source_name} usage",
             (
@@ -3209,7 +3408,7 @@ def main() -> int:
         "collector": {
             "name": "scripts/build_dashboard.py",
             "github_api_version": GITHUB_API_VERSION,
-            "commit": os.environ.get("GITHUB_SHA"),
+            **collector_commits(),
             "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         },
         "github_repo": safe_collect("github_repo", collect_github_repo),
@@ -3219,7 +3418,6 @@ def main() -> int:
         "aur": safe_collect("aur", collect_aur),
         "crates_io": safe_collect("crates_io", collect_crates),
         "scoop": safe_collect("scoop", collect_scoop),
-        "docker_hub": safe_collect("docker_hub", collect_docker_hub),
         "public_inference_usage": safe_collect(
             "public_inference_usage", collect_public_inference_usage
         ),
