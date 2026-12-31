@@ -481,7 +481,7 @@ class ReleaseFilterTests(unittest.TestCase):
             mock.patch.object(dashboard, "observed_clone_history", return_value=[]),
             mock.patch.object(dashboard, "observed_public_usage_history", return_value=[]),
         ):
-            rows = dashboard.daily_metrics(history)["rows"]
+            rows = dashboard.daily_metrics(history, release_history={})["rows"]
         self.assertIsNone(rows[1]["deltas"]["release_payload_downloads"])
         self.assertIsNone(rows[1]["aggregate_distribution_delta"])
         self.assertEqual(100, rows[2]["deltas"]["release_payload_downloads"])
@@ -498,6 +498,233 @@ class ReleaseFilterTests(unittest.TestCase):
         rate = dashboard.weekly_observed_release_rate(points, start, start + dt.timedelta(days=5))
         self.assertEqual(20, rate["downloads"])
         self.assertAlmostEqual(2.0, rate["days"])
+
+
+T0, T1, T2 = "2026-08-01T08:00:00+00:00", "2026-08-02T08:00:00+00:00", "2026-08-03T08:00:00+00:00"
+
+
+def release(published, downloads, bootstrap=None, *, times=(T0, T1, T2), prerelease=False, filters=None, install_sh=True):
+    bootstrap = bootstrap or [1] * len(times)
+    filters = filters or [2] * len(times)
+    return [
+        {"generated_at": at, "asset_filter": asset_filter, "downloads": count, "bootstrap": boot,
+         "has_install_sh": install_sh, "published_at": f"{published}T00:00:00+00:00", "prerelease": prerelease}
+        for at, count, boot, asset_filter in zip(times, downloads, bootstrap, filters)
+    ]
+
+
+def old_releases(moving, *, total=30, gain=120, times=(T0, T1, T2)):
+    """`total` releases from March; `moving` of them gain `gain` between the first two times."""
+    return {
+        f"v1.{index}": release(
+            "2026-03-01",
+            [1000, 1000 + (gain if index < moving else 1), 1000 + (gain if index < moving else 1) + 1][: len(times)],
+            times=times,
+        )
+        for index in range(total)
+    }
+
+
+def with_newest(history, *, newest_gain=900):
+    history["v9.0"] = release("2026-07-25", [0, newest_gain, newest_gain + 400])
+    history["v8.0"] = release("2026-07-10", [0, 300, 500])
+    return history
+
+
+def kinds(sweeps):
+    return [(sweep["start"], sweep["end"], sweep["kinds"]) for sweep in sweeps]
+
+
+class ReleaseSweepTests(unittest.TestCase):
+    def test_old_releases_moving_together_is_a_payload_sweep(self):
+        sweeps = dashboard.release_sweeps(with_newest(old_releases(6)), [T0, T1, T2])
+        self.assertEqual([(T0, T1, ["payloads"])], kinds(sweeps))
+        self.assertEqual(6, sweeps[0]["old_releases_moving"])
+
+    def test_busy_newest_releases_and_four_busy_old_ones_are_not_a_sweep(self):
+        self.assertEqual([], dashboard.release_sweeps(with_newest(old_releases(4), newest_gain=5000), [T0, T1, T2]))
+
+    def test_newest_two_stable_are_exempt_even_when_old(self):
+        history = old_releases(4)
+        history["v2.0"] = release("2026-05-01", [0, 900, 1000])  # newest stable, three months old
+        history["v1.9"] = release("2026-04-01", [0, 900, 1000])  # second newest
+        self.assertEqual([], dashboard.release_sweeps(history, [T0, T1, T2]))
+
+    def test_young_prerelease_is_exempt(self):
+        history = with_newest(old_releases(4))
+        history["v9.1-beta"] = release("2026-07-20", [0, 500, 600], prerelease=True)
+        self.assertEqual([], dashboard.release_sweeps(history, [T0, T1, T2]))
+
+    def test_third_newest_counts_as_old_when_its_successor_is_young(self):
+        history = old_releases(4)
+        history["v9.0"] = release("2026-07-25", [0, 10, 20])
+        history["v8.0"] = release("2026-07-20", [0, 10, 20])
+        history["v7.0"] = release("2026-05-01", [0, 120, 130])  # third newest stable, old
+        self.assertEqual([(T0, T1, ["payloads"])], kinds(dashboard.release_sweeps(history, [T0, T1, T2])))
+
+    def test_release_published_mid_interval_does_not_shift_the_exemption(self):
+        history = old_releases(4)
+        history["v8.0"] = release("2026-05-01", [0, 900, 1000])
+        history["v7.0"] = release("2026-04-15", [0, 120, 130])  # newest two at T0, third newest by T1
+        history["v9.0"] = release("2026-08-01", [50, 100], times=(T1, T2))  # published between T0 and T1
+        self.assertEqual([(T0, T1, ["payloads"])], kinds(dashboard.release_sweeps(history, [T0, T1, T2])))
+
+    def test_unreleased_newest_tag_in_the_inventory_still_takes_a_protected_place(self):
+        history = old_releases(4)
+        history["v8.0"] = release("2026-05-01", [0, 900, 1000])
+        history["v7.0"] = release("2026-04-15", [0, 120, 130])  # third newest once v9.0 is out
+        inventory = {
+            at: [{"tag": "v9.0", "published_at": "2026-08-01T12:00:00+00:00", "prerelease": False}]
+            + [{"tag": tag, "published_at": points[0]["published_at"], "prerelease": False} for tag, points in history.items()]
+            for at in (T1, T2)
+        }
+        # v9.0 has no downloads yet, so it is only in the inventory.
+        self.assertEqual([], dashboard.release_sweeps(history, [T0, T1, T2]))
+        self.assertEqual([(T0, T1, ["payloads"])], kinds(dashboard.release_sweeps(history, [T0, T1, T2], inventory)))
+
+    def test_ordinary_install_script_traffic_over_a_long_gap_is_not_a_sweep(self):
+        times = ("2026-12-06T15:37:00+00:00", "2026-12-08T18:17:00+00:00")
+        history = {f"v1.{i}": release("2026-03-01", [10, 10], [5, 6 if i < 15 else 5], times=times) for i in range(130)}
+        self.assertEqual([], dashboard.release_sweeps(history, list(times)))
+
+    def test_a_few_downloads_over_a_short_interval_are_not_a_sweep(self):
+        times = ("2026-08-01T23:50:00+00:00", "2026-08-02T00:10:00+00:00", "2026-08-03T00:10:00+00:00")
+        history = old_releases(6, gain=1, times=times)
+        self.assertEqual([], dashboard.release_sweeps(history, list(times)))
+        history = old_releases(6, gain=30, times=times)  # 30 each in 20 minutes is a sweep
+        self.assertEqual(1, len(dashboard.release_sweeps(history, list(times))))
+
+    def test_install_script_moving_on_most_carriers_is_a_sweep(self):
+        history = {f"v1.{i}": release("2026-03-01", [10, 10, 10], [5, 6 if i < 25 else 5, 6 if i < 25 else 5]) for i in range(30)}
+        sweeps = dashboard.release_sweeps(history, [T0, T1, T2])
+        self.assertEqual([(T0, T1, ["install.sh"])], kinds(sweeps))
+        self.assertEqual((25, 30), (sweeps[0]["install_sh_releases_moving"], sweeps[0]["install_sh_releases"]))
+
+    def test_carriers_with_no_downloads_count_in_the_install_script_share(self):
+        history = {f"v1.{i}": release("2026-03-01", [10, 10, 10], [0, 1 if i < 20 else 0, 1 if i < 20 else 0]) for i in range(50)}
+        self.assertEqual([], dashboard.release_sweeps(history, [T0, T1, T2]))  # 20 of 50 is under half
+        history.update({f"v0.{i}": release("2025-01-01", [10, 10, 10], [0, 0, 0], install_sh=False) for i in range(50)})
+        self.assertEqual([], dashboard.release_sweeps(history, [T0, T1, T2]))  # releases without it don't count
+
+    def test_definition_change_skips_the_payload_test_but_not_the_install_script_test(self):
+        history = old_releases(10)
+        for points in history.values():
+            points[0]["asset_filter"] = 1
+            points[1]["bootstrap"] = 2
+        self.assertEqual([(T0, T1, ["install.sh"])], kinds(dashboard.release_sweeps(history, [T0, T1, T2])))
+
+    def daily(self, release_history, *, payloads=(30000, 31500, 31900), bootstrap=(50, 80, 81)):
+        history = [
+            {"day": at[:10], "generated_at": at, "release_asset_filter": 2, "release_downloads": total + boot,
+             "release_payload_downloads": total, "release_bootstrap_downloads": boot, "ghcr_downloads": ghcr,
+             "zeroclaw_crate_downloads": 5}
+            for at, total, boot, ghcr in zip((T0, T1, T2), payloads, bootstrap, (100, 200, 300))
+        ]
+        with (
+            mock.patch.object(dashboard, "observed_clone_history", return_value=[]),
+            mock.patch.object(dashboard, "observed_public_usage_history", return_value=[]),
+        ):
+            return dashboard.daily_metrics(history, release_history=release_history)
+
+    def test_daily_figures_leave_out_a_payload_sweep(self):
+        daily = self.daily(with_newest(old_releases(6)))
+        swept, normal = daily["rows"][1], daily["rows"][2]
+        self.assertEqual(["payloads"], swept["release_sweep"]["kinds"])
+        for key in ("release_downloads", "release_payload_downloads", "release_bootstrap_downloads"):
+            self.assertIsNone(swept["deltas"][key], key)
+        self.assertIsNone(swept["aggregate_distribution_delta"])
+        self.assertEqual(100, swept["deltas"]["ghcr_downloads"])
+        self.assertIsNone(normal["release_sweep"])
+        self.assertEqual(400, normal["deltas"]["release_payload_downloads"])
+        summary = dashboard.sweep_summary(daily["rows"])
+        self.assertEqual("2026-08-02 (payloads)", summary["text"])
+        self.assertEqual((1500, 1, 30, 1), (summary["payloads"], summary["payload_days"], summary["install_sh"], summary["install_sh_days"]))
+
+    def test_install_script_sweep_leaves_payloads_and_distribution_alone(self):
+        history = {f"v1.{i}": release("2026-03-01", [10, 10, 10], [5, 6, 6]) for i in range(30)}
+        swept = self.daily(history)["rows"][1]
+        self.assertEqual(["install.sh"], swept["release_sweep"]["kinds"])
+        self.assertIsNone(swept["deltas"]["release_bootstrap_downloads"])
+        self.assertIsNone(swept["deltas"]["release_downloads"])
+        self.assertEqual(1500, swept["deltas"]["release_payload_downloads"])
+        self.assertEqual(1600, swept["aggregate_distribution_delta"])
+
+    def test_summary_does_not_join_sweeps_across_a_clean_day(self):
+        rows = [{"day": day, "counters": {}, "release_sweep": sweep} for day, sweep in [
+            ("2026-08-01", None), ("2026-08-02", {"kinds": ["payloads"]}), ("2026-08-03", None),
+            ("2026-08-04", {"kinds": ["payloads"]}), ("2026-08-05", {"kinds": ["payloads"]}),
+        ]]
+        self.assertEqual("2026-08-02 (payloads); 2026-08-04 to 2026-08-05 (payloads)", dashboard.sweep_summary(rows)["text"])
+
+    def test_summary_does_not_join_sweeps_across_a_missing_day(self):
+        rows = [{"day": day, "counters": {"release_payload_downloads": total}, "release_sweep": sweep} for day, total, sweep in [
+            ("2026-08-01", 1000, None), ("2026-08-02", 2000, {"kinds": ["payloads"]}), ("2026-08-05", 1500, {"kinds": ["payloads"]}),
+        ]]
+        summary = dashboard.sweep_summary(rows)
+        self.assertEqual("2026-08-02 (payloads); 2026-08-05 (payloads)", summary["text"])
+        self.assertEqual(1000, summary["payloads"])  # a fall in the counter is not counted as downloads
+
+    def test_weekly_rate_leaves_out_payload_sweeps_only(self):
+        start = dt.datetime(2026, 8, 1, tzinfo=dt.timezone.utc)
+        points = release("2026-03-01", [1000, 1500, 1510])
+        payload_sweep = [{"start": T0, "end": T1, "kinds": ["payloads"]}]
+        rate = dashboard.weekly_observed_release_rate(points, start, start + dt.timedelta(days=5), payload_sweep)
+        self.assertEqual((10, 1.0, 1.0), (rate["downloads"], rate["days"], rate["excluded_days"]))
+        self.assertEqual("+10 over 1.0d (1.0d left out)", dashboard.coverage_cell(rate))
+        install_sh_sweep = [{"start": T0, "end": T1, "kinds": ["install.sh"]}]
+        rate = dashboard.weekly_observed_release_rate(points, start, start + dt.timedelta(days=5), install_sh_sweep)
+        self.assertEqual(510, rate["downloads"])
+
+    def test_cells_say_why_there_is_no_rate(self):
+        fully_left_out = {"rate": None, "days": None, "points": 2, "excluded_days": 1.0}
+        self.assertEqual("n/a (left out)", dashboard.rate_cell(fully_left_out))
+        self.assertEqual("n/a (1.0d left out)", dashboard.coverage_cell(fully_left_out))
+        self.assertEqual("n/a (1 point)", dashboard.rate_cell({"rate": None, "points": 1, "excluded_days": 0.0}))
+        self.assertEqual("n/a", dashboard.rate_cell({"rate": None, "points": 0}))
+
+    def test_snapshot_records_checked_out_and_triggering_commits(self):
+        with mock.patch.dict(dashboard.os.environ, {"GITHUB_SHA": "aaa111"}):
+            with mock.patch.object(dashboard.subprocess, "run", return_value=mock.Mock(stdout="bbb222\n")):
+                self.assertEqual({"commit": "bbb222", "triggered_by_commit": "aaa111"}, dashboard.collector_commits())
+            with mock.patch.object(dashboard.subprocess, "run", side_effect=OSError("no git")):
+                self.assertEqual({"commit": None, "triggered_by_commit": "aaa111"}, dashboard.collector_commits())
+        self.assertIn("**collector_commits()", inspect.getsource(dashboard.main))
+
+    def test_daily_metrics_uses_the_inventory_it_is_given(self):
+        history = old_releases(4)
+        history["v8.0"] = release("2026-05-01", [0, 900, 1000])
+        history["v7.0"] = release("2026-04-15", [0, 120, 130])
+        inventory = {
+            at: [{"tag": "v9.0", "published_at": "2026-08-01T12:00:00+00:00", "prerelease": False}]
+            + [{"tag": tag, "published_at": points[0]["published_at"], "prerelease": False} for tag, points in history.items()]
+            for at in (T1, T2)
+        }
+        points = [{"day": at[:10], "generated_at": at} for at in (T0, T1, T2)]
+        with (
+            mock.patch.object(dashboard, "observed_clone_history", return_value=[]),
+            mock.patch.object(dashboard, "observed_public_usage_history", return_value=[]),
+        ):
+            self.assertEqual([], dashboard.daily_metrics(points, release_history=history)["release_sweeps"])
+            daily = dashboard.daily_metrics(points, release_history=history, release_inventory=inventory)
+            self.assertEqual(["payloads"], daily["release_sweeps"][0]["kinds"])
+            # With release history loaded from disk, as in production, a given inventory still wins.
+            with mock.patch.object(dashboard, "load_release_history", return_value=history):
+                daily = dashboard.daily_metrics(points, release_inventory=inventory)
+        self.assertEqual(["payloads"], daily["release_sweeps"][0]["kinds"])
+
+    def test_install_script_added_during_the_interval_is_not_a_carrier(self):
+        history = {}
+        for i in range(30):
+            points = release("2026-03-01", [10, 10], [5, 6])
+            if i < 20:  # 20 releases only gain install.sh during the interval
+                points[0]["has_install_sh"] = False
+                points[0]["bootstrap"] = 0
+            history[f"v1.{i}"] = points
+        self.assertEqual([], dashboard.release_sweeps(history, [T0, T1]))
+
+    def test_docker_hub_is_no_longer_collected_or_shown(self):
+        self.assertFalse(hasattr(dashboard, "collect_docker_hub"))
+        self.assertNotIn("docker_hub", inspect.getsource(dashboard.render_dashboard))
 
 
 class SnapshotTests(unittest.TestCase):

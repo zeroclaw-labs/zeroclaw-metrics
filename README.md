@@ -89,7 +89,6 @@ stale rather than maintaining a separate metrics store.
 - AUR RPC package metadata.
 - crates.io crate download endpoints.
 - Scoop bucket repository traffic.
-- Docker Hub search, used only to confirm no official Docker Hub image exists.
 - OpenRouter's public ZeroClaw app analytics page and public model-price catalog.
 
 ## Methodology
@@ -109,6 +108,11 @@ Open standards and external frameworks used for vocabulary:
 - GitHub REST traffic windows for repository views, clones, referrers, and
   popular content.
 
+Release downloads that look like one pass over many releases (a "sweep": old
+releases all gaining downloads at once, or install.sh moving on most releases
+together) are left out of daily changes, and payload sweeps out of observed weekly rates. Cumulative totals stay
+as GitHub reports them, and the dashboard's methodology lists the sweep days.
+
 Public inference spend is modeled, not reported billing. The central scenario
 assumes 90% input and 10% output tokens, with a displayed sensitivity range of
 95/5 through 80/20. Known model traffic is priced using the provider catalog at
@@ -125,7 +129,7 @@ For the current collector, the token needs:
 - `read:packages` for GHCR package access.
 - Access to `zeroclaw-labs/zeroclaw` with permission to read traffic metrics.
 - Normal public read access for releases, search, repo metadata, AUR, Homebrew,
-  crates.io, and Docker Hub.
+  and crates.io.
 
 The workflow's default `GITHUB_TOKEN` is enough to commit refreshed snapshots
 back to this repository, but it is not enough for all upstream ZeroClaw metrics.
