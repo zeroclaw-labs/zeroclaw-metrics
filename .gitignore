@@ -1,3 +1,5 @@
 __pycache__/
 *.pyc
 .DS_Store
+# Rebuilt from data/snapshots on every run and published with the site.
+data/metrics.sqlite*
