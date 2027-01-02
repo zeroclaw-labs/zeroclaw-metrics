@@ -1661,7 +1661,7 @@
       "cumulative_count": 1738568,
       "cumulative_uniques_sum": 66049,
       "day": "2026-12-19",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "timestamp": "2026-12-19T00:00:00Z",
       "uniques": 597
     },
@@ -1670,7 +1670,7 @@
       "cumulative_count": 1767976,
       "cumulative_uniques_sum": 66652,
       "day": "2026-12-20",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "timestamp": "2026-12-20T00:00:00Z",
       "uniques": 603
     },
@@ -1679,7 +1679,7 @@
       "cumulative_count": 1796104,
       "cumulative_uniques_sum": 67402,
       "day": "2026-12-21",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "timestamp": "2026-12-21T00:00:00Z",
       "uniques": 750
     },
@@ -1688,7 +1688,7 @@
       "cumulative_count": 1825209,
       "cumulative_uniques_sum": 68087,
       "day": "2026-12-22",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "timestamp": "2026-12-22T00:00:00Z",
       "uniques": 685
     },
@@ -1697,7 +1697,7 @@
       "cumulative_count": 1846773,
       "cumulative_uniques_sum": 68656,
       "day": "2026-12-23",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "timestamp": "2026-12-23T00:00:00Z",
       "uniques": 569
     },
@@ -1706,7 +1706,7 @@
       "cumulative_count": 1869927,
       "cumulative_uniques_sum": 69337,
       "day": "2026-12-24",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "timestamp": "2026-12-24T00:00:00Z",
       "uniques": 681
     },
@@ -1715,7 +1715,7 @@
       "cumulative_count": 1891786,
       "cumulative_uniques_sum": 69926,
       "day": "2026-12-25",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "timestamp": "2026-12-25T00:00:00Z",
       "uniques": 589
     },
@@ -1724,7 +1724,7 @@
       "cumulative_count": 1917005,
       "cumulative_uniques_sum": 70591,
       "day": "2026-12-26",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "timestamp": "2026-12-26T00:00:00Z",
       "uniques": 665
     },
@@ -1733,7 +1733,7 @@
       "cumulative_count": 1933148,
       "cumulative_uniques_sum": 71182,
       "day": "2026-12-27",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "timestamp": "2026-12-27T00:00:00Z",
       "uniques": 591
     },
@@ -1742,7 +1742,7 @@
       "cumulative_count": 1942574,
       "cumulative_uniques_sum": 71899,
       "day": "2026-12-28",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "timestamp": "2026-12-28T00:00:00Z",
       "uniques": 717
     },
@@ -1751,7 +1751,7 @@
       "cumulative_count": 1961927,
       "cumulative_uniques_sum": 72397,
       "day": "2026-12-29",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "timestamp": "2026-12-29T00:00:00Z",
       "uniques": 498
     },
@@ -1760,7 +1760,7 @@
       "cumulative_count": 1982312,
       "cumulative_uniques_sum": 73232,
       "day": "2026-12-30",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "timestamp": "2026-12-30T00:00:00Z",
       "uniques": 835
     },
@@ -1769,9 +1769,18 @@
       "cumulative_count": 2010917,
       "cumulative_uniques_sum": 73992,
       "day": "2026-12-31",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "timestamp": "2026-12-31T00:00:00Z",
       "uniques": 760
+    },
+    {
+      "count": 11913,
+      "cumulative_count": 2022830,
+      "cumulative_uniques_sum": 74613,
+      "day": "2027-01-01",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
+      "timestamp": "2027-01-01T00:00:00Z",
+      "uniques": 621
     }
   ],
   "clone_history_method": "deduplicated GitHub traffic clone day rows from stored snapshots; cumulative values are observed clone events, not all-time GitHub totals",
@@ -1790,7 +1799,7 @@
     "open_pull_requests"
   ],
   "day_boundary": "UTC",
-  "generated_at": "2027-01-01T14:54:42.703074+00:00",
+  "generated_at": "2027-01-02T13:38:25.589049+00:00",
   "method": "most complete snapshot per UTC day (latest on ties), diffed against prior UTC day close",
   "public_usage_history": [
     {
@@ -3530,7 +3539,7 @@
       "priced_tokens": 913499414,
       "pricing_coverage_pct": 94.9552,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 962031972
     },
     {
@@ -3545,7 +3554,7 @@
       "priced_tokens": 875485858,
       "pricing_coverage_pct": 94.0038,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 931330685
     },
     {
@@ -3560,7 +3569,7 @@
       "priced_tokens": 710317262,
       "pricing_coverage_pct": 94.7647,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 749558834
     },
     {
@@ -3575,7 +3584,7 @@
       "priced_tokens": 795300651,
       "pricing_coverage_pct": 91.785,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 866482553
     },
     {
@@ -3590,7 +3599,7 @@
       "priced_tokens": 714931893,
       "pricing_coverage_pct": 90.6501,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 788671897
     },
     {
@@ -3605,7 +3614,7 @@
       "priced_tokens": 892064079,
       "pricing_coverage_pct": 91.3948,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 976056107
     },
     {
@@ -3620,7 +3629,7 @@
       "priced_tokens": 779927923,
       "pricing_coverage_pct": 91.0763,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 856345772
     },
     {
@@ -3635,7 +3644,7 @@
       "priced_tokens": 785150984,
       "pricing_coverage_pct": 88.8595,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 883587432
     },
     {
@@ -3650,7 +3659,7 @@
       "priced_tokens": 513762301,
       "pricing_coverage_pct": 87.4017,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 587817237
     },
     {
@@ -3665,7 +3674,7 @@
       "priced_tokens": 619270380,
       "pricing_coverage_pct": 87.967,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 703980197
     },
     {
@@ -3680,7 +3689,7 @@
       "priced_tokens": 630339788,
       "pricing_coverage_pct": 89.0251,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 708047304
     },
     {
@@ -3695,7 +3704,7 @@
       "priced_tokens": 664735996,
       "pricing_coverage_pct": 89.6387,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 741572559
     },
     {
@@ -3710,7 +3719,7 @@
       "priced_tokens": 676953009,
       "pricing_coverage_pct": 87.7678,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 771299946
     },
     {
@@ -3725,7 +3734,7 @@
       "priced_tokens": 491704029,
       "pricing_coverage_pct": 85.115,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 577693821
     },
     {
@@ -3740,7 +3749,7 @@
       "priced_tokens": 826211109,
       "pricing_coverage_pct": 89.3574,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 924614520
     },
     {
@@ -3755,7 +3764,7 @@
       "priced_tokens": 836034282,
       "pricing_coverage_pct": 87.7204,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 953066803
     },
     {
@@ -3770,7 +3779,7 @@
       "priced_tokens": 379322142,
       "pricing_coverage_pct": 77.2591,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 490974147
     },
     {
@@ -3785,7 +3794,7 @@
       "priced_tokens": 547202007,
       "pricing_coverage_pct": 81.7614,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 669266570
     },
     {
@@ -3800,7 +3809,7 @@
       "priced_tokens": 470580478,
       "pricing_coverage_pct": 79.7542,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 590038860
     },
     {
@@ -3815,7 +3824,7 @@
       "priced_tokens": 418793791,
       "pricing_coverage_pct": 77.5446,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 540068490
     },
     {
@@ -3830,7 +3839,7 @@
       "priced_tokens": 798415028,
       "pricing_coverage_pct": 88.8623,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 898485616
     },
     {
@@ -3845,37 +3854,37 @@
       "priced_tokens": 777757737,
       "pricing_coverage_pct": 89.9288,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 864858989
     },
     {
       "day": "2026-12-25",
       "entity": "zeroclaw",
-      "estimated_spend_high_usd": 162.832031,
-      "estimated_spend_low_usd": 113.750484,
-      "estimated_spend_usd": 130.111,
+      "estimated_spend_high_usd": 166.138481,
+      "estimated_spend_low_usd": 116.385312,
+      "estimated_spend_usd": 132.969701,
       "is_partial": false,
-      "observed_cumulative_estimated_spend_usd": 31167.920866,
+      "observed_cumulative_estimated_spend_usd": 31170.779567,
       "observed_cumulative_tokens": 94390926572,
       "priced_tokens": 818048900,
       "pricing_coverage_pct": 89.417,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 914869066
     },
     {
       "day": "2026-12-26",
       "entity": "zeroclaw",
-      "estimated_spend_high_usd": 115.908314,
-      "estimated_spend_low_usd": 81.755262,
-      "estimated_spend_usd": 93.139612,
+      "estimated_spend_high_usd": 124.117243,
+      "estimated_spend_low_usd": 88.296752,
+      "estimated_spend_usd": 100.236915,
       "is_partial": false,
-      "observed_cumulative_estimated_spend_usd": 31261.060478,
+      "observed_cumulative_estimated_spend_usd": 31271.016482,
       "observed_cumulative_tokens": 95153814863,
       "priced_tokens": 646313997,
       "pricing_coverage_pct": 84.7193,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 762888291
     },
     {
@@ -3885,12 +3894,12 @@
       "estimated_spend_low_usd": 143.354186,
       "estimated_spend_usd": 162.621169,
       "is_partial": false,
-      "observed_cumulative_estimated_spend_usd": 31423.681647,
+      "observed_cumulative_estimated_spend_usd": 31433.637651,
       "observed_cumulative_tokens": 96199804951,
       "priced_tokens": 944215427,
       "pricing_coverage_pct": 90.27,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 1045990088
     },
     {
@@ -3900,27 +3909,27 @@
       "estimated_spend_low_usd": 185.93761,
       "estimated_spend_usd": 211.92455,
       "is_partial": false,
-      "observed_cumulative_estimated_spend_usd": 31635.606197,
+      "observed_cumulative_estimated_spend_usd": 31645.562201,
       "observed_cumulative_tokens": 97639577072,
       "priced_tokens": 1291734003,
       "pricing_coverage_pct": 89.7179,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 1439772121
     },
     {
       "day": "2026-12-29",
       "entity": "zeroclaw",
-      "estimated_spend_high_usd": 257.763615,
-      "estimated_spend_low_usd": 185.999973,
-      "estimated_spend_usd": 209.921187,
+      "estimated_spend_high_usd": 280.491701,
+      "estimated_spend_low_usd": 204.111417,
+      "estimated_spend_usd": 229.571511,
       "is_partial": false,
-      "observed_cumulative_estimated_spend_usd": 31845.527384,
+      "observed_cumulative_estimated_spend_usd": 31875.133712,
       "observed_cumulative_tokens": 99059923971,
       "priced_tokens": 1241865625,
       "pricing_coverage_pct": 87.434,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 1420346899
     },
     {
@@ -3930,12 +3939,12 @@
       "estimated_spend_low_usd": 180.224739,
       "estimated_spend_usd": 204.024723,
       "is_partial": false,
-      "observed_cumulative_estimated_spend_usd": 32049.552107,
+      "observed_cumulative_estimated_spend_usd": 32079.158435,
       "observed_cumulative_tokens": 100277108727,
       "priced_tokens": 1069632196,
       "pricing_coverage_pct": 87.8776,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 1217184756
     },
     {
@@ -3945,28 +3954,43 @@
       "estimated_spend_low_usd": 347.040738,
       "estimated_spend_usd": 392.543993,
       "is_partial": false,
-      "observed_cumulative_estimated_spend_usd": 32442.0961,
+      "observed_cumulative_estimated_spend_usd": 32471.702428,
       "observed_cumulative_tokens": 102467378554,
       "priced_tokens": 2045109458,
       "pricing_coverage_pct": 93.3725,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
       "total_tokens": 2190269827
     },
     {
       "day": "2027-01-01",
       "entity": "zeroclaw",
-      "estimated_spend_high_usd": 339.08044,
-      "estimated_spend_low_usd": 243.805948,
-      "estimated_spend_usd": 275.564112,
-      "is_partial": true,
-      "observed_cumulative_estimated_spend_usd": 32717.660212,
-      "observed_cumulative_tokens": 103928079481,
-      "priced_tokens": 1394351960,
-      "pricing_coverage_pct": 95.4577,
+      "estimated_spend_high_usd": 760.818275,
+      "estimated_spend_low_usd": 544.901872,
+      "estimated_spend_usd": 616.874006,
+      "is_partial": false,
+      "observed_cumulative_estimated_spend_usd": 33088.576434,
+      "observed_cumulative_tokens": 105716830766,
+      "priced_tokens": 3141544459,
+      "pricing_coverage_pct": 96.6792,
       "source": "openrouter",
-      "source_snapshot_at": "2027-01-01T14:54:42.703074+00:00",
-      "total_tokens": 1460700927
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
+      "total_tokens": 3249452212
+    },
+    {
+      "day": "2027-01-02",
+      "entity": "zeroclaw",
+      "estimated_spend_high_usd": 390.088362,
+      "estimated_spend_low_usd": 279.055062,
+      "estimated_spend_usd": 316.066162,
+      "is_partial": true,
+      "observed_cumulative_estimated_spend_usd": 33404.642596,
+      "observed_cumulative_tokens": 107369708322,
+      "priced_tokens": 1585459881,
+      "pricing_coverage_pct": 95.9212,
+      "source": "openrouter",
+      "source_snapshot_at": "2027-01-02T13:38:25.589049+00:00",
+      "total_tokens": 1652877556
     }
   ],
   "public_usage_history_method": "latest stored observation for each public source/entity/UTC day; overlapping provider windows backfill history and replace partial days",
@@ -13938,6 +13962,61 @@
         "zeroclaw_crate_downloads": 2
       },
       "snapshot_at": "2027-01-01T14:54:42.703074+00:00"
+    },
+    {
+      "aggregate_distribution_delta": 4268,
+      "counters": {
+        "aardvark_sys_crate_downloads": 3223,
+        "active_commit_contributors_28d": 142,
+        "contributor_absence_factor_28d": 8,
+        "crates_downloads": 8350,
+        "forks": 5150,
+        "ghcr_downloads": 742262,
+        "homebrew_installs_365d": 8721,
+        "issues_opened_7d": 30,
+        "issues_unanswered_7d": 35,
+        "open_issues": 672,
+        "open_pull_requests": 398,
+        "pr_closure_throughput_pct_28d": 123,
+        "pr_median_first_response_hours_28d": 13,
+        "prs_awaiting_first_review": 39,
+        "prs_merged_7d": 165,
+        "release_bootstrap_downloads": 9301,
+        "release_downloads": 258317,
+        "release_payload_downloads": 249016,
+        "repo_clones_14d": 317593,
+        "repo_views_14d": 23378,
+        "stars": 33999,
+        "watchers": 86,
+        "zeroclaw_crate_downloads": 5127
+      },
+      "day": "2027-01-02",
+      "deltas": {
+        "aardvark_sys_crate_downloads": 0,
+        "active_commit_contributors_28d": 1,
+        "contributor_absence_factor_28d": 0,
+        "crates_downloads": 9,
+        "forks": 5,
+        "ghcr_downloads": 3554,
+        "homebrew_installs_365d": 9,
+        "issues_opened_7d": 0,
+        "issues_unanswered_7d": -2,
+        "open_issues": -3,
+        "open_pull_requests": 17,
+        "pr_closure_throughput_pct_28d": -8,
+        "pr_median_first_response_hours_28d": 1,
+        "prs_awaiting_first_review": -3,
+        "prs_merged_7d": -39,
+        "release_bootstrap_downloads": 47,
+        "release_downloads": 752,
+        "release_payload_downloads": 705,
+        "repo_clones_14d": -7839,
+        "repo_views_14d": 109,
+        "stars": 18,
+        "watchers": 0,
+        "zeroclaw_crate_downloads": 9
+      },
+      "snapshot_at": "2027-01-02T13:38:25.589049+00:00"
     }
   ],
   "source": "data/snapshots"
